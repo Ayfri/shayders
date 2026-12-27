@@ -23,7 +23,9 @@
 	{/snippet}
 
 	<p class="-mt-2 text-center text-sm text-muted">
-		{#if displayEmail}
+		{#if data.unsent && !form?.resendSuccess}
+			Your account is ready, but the verification email could not be sent. Use "Resend email" below to try again.
+		{:else if displayEmail}
 			We sent a verification email to<br />
 			<span class="font-medium text-foreground">{displayEmail}</span>
 		{:else}

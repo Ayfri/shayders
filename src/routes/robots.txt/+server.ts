@@ -23,6 +23,7 @@ export const GET: RequestHandler = () => {
 		...CRAWLERS.map((crawler) => `User-agent: ${crawler}`),
 		'Allow: /',
 		'Disallow: /api/',
+		'Disallow: /forgot-password',
 		'Disallow: /login',
 		'Disallow: /signup',
 		'Disallow: /verify-email',

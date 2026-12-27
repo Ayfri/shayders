@@ -3,7 +3,11 @@ import { readFormField } from '#features/auth/server/auth-session.js';
 import { createPocketBase } from '#lib/pocketbase.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => ({ email: url.searchParams.get('email') ?? '' });
+export const load: PageServerLoad = ({ url }) => ({
+	email: url.searchParams.get('email') ?? '',
+	/** Set by the signup when the account was created but the email could not be sent. */
+	unsent: url.searchParams.has('unsent'),
+});
 
 export const actions: Actions = {
 	resend: async ({ request }) => {
