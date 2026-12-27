@@ -455,8 +455,10 @@
 					/>
 				{/key}
 			</div>
-			{#if tweaks.length > 0}
+			<!-- Authors keep it without any slider, its help says how to get one. -->
+			{#if tweaks.length > 0 || !viewOnly}
 				<TweaksPanel
+					{language}
 					onChange={changeTweak}
 					onCopyLink={viewOnly && tweakBase === start.buffers ? copyTweaksLink : undefined}
 					onReset={() => setTweaks({})}

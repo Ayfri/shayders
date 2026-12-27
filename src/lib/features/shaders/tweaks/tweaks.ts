@@ -1,5 +1,7 @@
 /** A slider or a color picker made from numbers written in a shader, setting it rewrites those numbers in the code. */
 export interface Tweak {
+	/** Described by a comment of the author. */
+	annotated: boolean;
 	bufferId: string;
 	/** Made from the names in the code, so a shared link survives edits made elsewhere in the shader. */
 	id: string;
@@ -34,24 +36,24 @@ interface CodeBuffer {
 	id: string;
 }
 
-const MAX_AUTOMATIC_TWEAKS = 8;
 const NUMBER_RE = /(?<![\w.])(\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+)([fFhiuU]?)(?![\w.])/g;
 /** `float size = `, `size = `, `let size: f32 = `, `#define SIZE `, up to where the value starts. */
 const ASSIGNED_NAME_RE = /(?:#[ \t]*define[ \t]+(\w+)[ \t]|\b(\w+)(?:\.\w+)?\s*(?::\s*[\w<>]+\s*)?[-+*/]?=(?!=))/;
-const RANGE_RE = /\/\/[ \t]*(.*?)[ \t]*\[\s*(?:(color)|(-?[\d.]+)\s*,\s*(-?[\d.]+))\s*\]/;
+const RANGE_RE = /\/\/[ \t]*(.*?)[ \t]*\[\s*(?:(color)|(hide)|(-?[\d.]+)\s*,\s*(-?[\d.]+))\s*\]/;
 const VECTOR_RE = /^\s*vec3(?:f|<f32>)?\s*\(\s*[\d.]+[fh]?\s*,\s*[\d.]+[fh]?\s*,\s*[\d.]+[fh]?\s*\)\s*$/;
 /** Their numbers are only there to look random, moving them turns the picture into other noise. */
 const RANDOM_FUNCTION_RE = /hash|rand|noise/i;
 const PLAIN_VALUES = new Set([0, 0.5, 1, 2]);
 
 /**
- * Lists what a visitor can change in a shader. An author picks and names them with a comment at the end of a line,
- * without any such comment the most promising numbers are picked.
+ * Lists what a visitor can change in a shader, the most promising first. A comment at the end of a line names its control,
+ * sets its range or hides it. `SlidersHelp.svelte` explains these comments to authors.
  * @example findTweaks([{ code: 'float size = 0.5; // Petal size [0, 2]', id: 'image' }])[0].label // 'Petal size'
  */
 export function findTweaks(buffers: CodeBuffer[]): Tweak[] {
 	const annotated: Tweak[] = [];
-	const automatic: { standalone: boolean; tweak: Tweak }[] = [];
+	const standalones: Tweak[] = [];
+	const others: Tweak[] = [];
 	const ids = new Map<string, number>();
 
 	for (const { code, id: bufferId } of buffers) {
@@ -62,10 +64,12 @@ export function findTweaks(buffers: CodeBuffer[]): Tweak[] {
 			const start = lineStart;
 			lineStart += line.length + 1;
 			const range = RANGE_RE.exec(code.slice(start, start + line.length));
+			if (range?.[3]) continue;
 			for (const candidate of findCandidates(line, start)) {
 				const { name, numbers, standalone } = candidate;
 				const color = numbers.length === 3;
 				const tweak: Tweak = {
+					annotated: range !== null,
 					bufferId,
 					id: '',
 					integer: numbers[0].integer,
@@ -78,7 +82,7 @@ export function findTweaks(buffers: CodeBuffer[]): Tweak[] {
 				if (range) {
 					if (range[2] && !color) continue;
 					if (range[1]) tweak.label = range[1];
-					if (range[3] && !color) Object.assign(tweak, explicitRange(Number(range[3]), Number(range[4]), tweak.integer));
+					if (range[4] && !color) Object.assign(tweak, explicitRange(Number(range[4]), Number(range[5]), tweak.integer));
 				} else if (!isWorthShowing(candidate, randomRanges)) {
 					continue;
 				}
@@ -87,18 +91,14 @@ export function findTweaks(buffers: CodeBuffer[]): Tweak[] {
 				ids.set(key, count);
 				tweak.id = count === 1 ? key : `${key}.${count}`;
 				if (!range && count > 1) tweak.label += ` ${count}`;
-				if (range) annotated.push(tweak);
-				else automatic.push({ standalone, tweak });
+				(range ? annotated : standalone ? standalones : others).push(tweak);
 				/** One comment describes one control: the first of its line. */
 				if (range) break;
 			}
 		}
 	}
 
-	if (annotated.length > 0) return annotated;
-	return [...automatic.filter(({ standalone }) => standalone), ...automatic.filter(({ standalone }) => !standalone)]
-		.slice(0, MAX_AUTOMATIC_TWEAKS)
-		.map(({ tweak }) => tweak);
+	return [...annotated, ...standalones, ...others];
 }
 
 /** Writes new values into the code the tweaks were found in. Values outside of a range are brought back into it. */

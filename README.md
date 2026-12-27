@@ -15,7 +15,7 @@ Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 - **GLSL and WGSL tooling** - syntax highlighting, autocompletion, hover docs, inline errors with quick fixes and color pickers
 - **WebGL 1, WebGL 2 and WebGPU** - a switch above the preview picks what runs the shader and converts the code between the two WebGL versions
 - **Examples** - `/new?example=webgl`, `webgl2` or `webgpu` opens the shader the home page shows for that API
-- **Sliders** - numbers and colors of the code become controls, name them with a comment: `float size = 0.5; // Petal size [0, 2]`, or `// Sky [color]` after a `vec3`
+- **Sliders** - numbers and colors of the code become controls on their own, a comment names one and sets its range (`float size = 0.5; // Petal size [0, 2]`) or hides it (`// [hide]`), the `?` of the panel lists every form
 - **Shadertoy import** - paste a `mainImage` shader and run it with its code untouched
 - **Multipass rendering** - up to 8 offscreen buffers (`uBufferA` to `uBufferH`) plus a shared `Common` tab
 - **Live preview** with screenshots, video recording and a render quality from 50% to the full screen resolution

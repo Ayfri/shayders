@@ -1,10 +1,13 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { ChevronDown, Link, RotateCcw, SlidersHorizontal } from '@lucide/svelte';
+	import { onMount, untrack } from 'svelte';
+	import { ChevronDown, CircleQuestionMark, Link, RotateCcw, SlidersHorizontal } from '@lucide/svelte';
 	import Button from '#components/ui/Button.svelte';
+	import type { ShaderLanguage } from '#features/shaders/model/graphics-api.js';
+	import SlidersHelp from '#features/shaders/tweaks/SlidersHelp.svelte';
 	import type { Tweak } from '#features/shaders/tweaks/tweaks.js';
 
 	interface Props {
+		language: ShaderLanguage;
 		onChange: (id: string, numbers: number[]) => void;
 		/** Missing when the code no longer matches the published shader, a link couldn't find the same numbers. */
 		onCopyLink?: () => Promise<void>;
@@ -14,13 +17,23 @@
 		viewOnly: boolean;
 	}
 
-	let { onChange, onCopyLink, onReset, tweaks, values, viewOnly }: Props = $props();
+	/** More would bury the useful ones, the rest is one click away. */
+	const SHOWN_AT_FIRST = 8;
+
+	let { language, onChange, onCopyLink, onReset, tweaks, values, viewOnly }: Props = $props();
 
 	let copied = $state(false);
-	/** Visitors come to play, owners to code. */
+	let helpOpen = $state(false);
+	/** On phones the panel takes its room from the picture and the code, authors open it when they need it. */
 	let open = $state(untrack(() => viewOnly));
+	let showAll = $state(false);
 
+	const shown = $derived(showAll ? tweaks : tweaks.slice(0, Math.max(SHOWN_AT_FIRST, tweaks.filter(({ annotated }) => annotated).length)));
 	const changed = $derived(Object.keys(values).length > 0);
+
+	onMount(() => {
+		if (matchMedia('(width >= 64rem)').matches) open = true;
+	});
 
 	function toHex(numbers: number[]): string {
 		return `#${numbers.map((value) => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`;
@@ -51,11 +64,14 @@
 		{#if changed}
 			<button onclick={onReset} class="flex items-center gap-1 text-xs text-muted transition-colors hover:text-foreground"><RotateCcw size={12} /> Reset</button>
 		{/if}
+		{#if !viewOnly}
+			<button onclick={() => (helpOpen = true)} aria-label="How sliders work" title="How sliders work" class="text-subtle transition-colors hover:text-foreground"><CircleQuestionMark size={14} /></button>
+		{/if}
 	</div>
 
 	{#if open}
 		<div class="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4">
-			{#each tweaks as { id, kind, label, max, min, step, values: initial } (id)}
+			{#each shown as { id, kind, label, max, min, step, values: initial } (id)}
 				{const numbers = $derived(values[id] ?? initial)}
 				{#if kind === 'color'}
 					<label class="flex items-center justify-between gap-3">
@@ -71,16 +87,21 @@
 						<input type="range" {max} {min} {step} value={numbers[0]} oninput={(event) => onChange(id, [event.currentTarget.valueAsNumber])} class="w-full cursor-pointer accent-accent" />
 					</label>
 				{/if}
+			{:else}
+				<p class="text-xs leading-5 text-subtle">No number to change here yet.</p>
 			{/each}
+
+			{#if shown.length < tweaks.length}
+				<button onclick={() => (showAll = true)} class="text-left text-xs text-muted transition-colors hover:text-foreground">Show {tweaks.length - shown.length} more</button>
+			{/if}
 
 			{#if onCopyLink && changed}
 				<Button onclick={copyLink} variant="accent" size="sm"><Link size={12} /> <span aria-live="polite">{copied ? 'Link copied' : 'Copy link to my version'}</span></Button>
 			{/if}
-			{#if !viewOnly}
-				<p class="text-xs leading-5 text-subtle">
-					Pick and name them yourself with a comment after the number: <code class="text-muted">// Petal size [0, 2]</code>, or <code class="text-muted">// Sky [color]</code> after a vec3.
-				</p>
-			{/if}
 		</div>
 	{/if}
 </section>
+
+{#if !viewOnly}
+	<SlidersHelp {language} onClose={() => (helpOpen = false)} open={helpOpen} />
+{/if}
