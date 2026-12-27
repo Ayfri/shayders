@@ -11,7 +11,8 @@ import {
 	isRecord,
 } from '#features/shaders/model/shader-content.js';
 import { buildShaderAssetUrl } from '#features/shaders/assets/shader-asset-url.js';
-import { getBinaryChannelTypeFromMime, validateBinaryAssetMetadata } from '#features/shaders/assets/shader-asset-policy.js';
+import { formatBytes, getBinaryChannelTypeFromMime, validateBinaryAssetMetadata } from '#features/shaders/assets/shader-asset-policy.js';
+import { SHADER_CONTENT_MAX_BYTES, SHADER_DESCRIPTION_MAX_LENGTH, SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js';
 import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
 import { copyR2Asset, deleteR2Objects, getObjectHead, getUserAssetPrefix } from '#lib/server/r2.js';
 import { assertWithinQuota, deleteUnreferencedAssets, readAssetStorage } from '#lib/server/shader-assets.js';
@@ -41,11 +42,18 @@ function parseSaveBody(value: unknown): SaveBody {
 
 	const name = asString(value.name)?.trim();
 	if (!name) error(400, 'Shader name is required.');
+	if (name.length > SHADER_NAME_MAX_LENGTH) error(400, `Shader name is limited to ${SHADER_NAME_MAX_LENGTH} characters.`);
+
+	const description = asString(value.description)?.trim() ?? '';
+	if (description.length > SHADER_DESCRIPTION_MAX_LENGTH) error(400, `Shader description is limited to ${SHADER_DESCRIPTION_MAX_LENGTH} characters.`);
+
+	const content = deserializeShaderContent(value.content);
+	if (new TextEncoder().encode(JSON.stringify(content)).length > SHADER_CONTENT_MAX_BYTES) error(413, `Shader code is limited to ${formatBytes(SHADER_CONTENT_MAX_BYTES)}.`);
 
 	return {
 		cleanupKeys: Array.isArray(value.cleanupKeys) ? value.cleanupKeys.filter((key) => typeof key === 'string') : [],
-		content: deserializeShaderContent(value.content),
-		description: asString(value.description)?.trim() ?? '',
+		content,
+		description,
 		forkOf: asString(value.forkOf),
 		name,
 		shaderId: asString(value.shaderId),
@@ -112,6 +120,9 @@ export const POST: RequestHandler = async ({ request }) => {
 	]);
 	if (previousRecord && previousRecord.user_id !== user.id) error(403, 'Unauthorized.');
 
+	const visiblity = body.visiblity ?? previousRecord?.visiblity ?? 'public';
+	if (visiblity === 'public' && !user.verified) error(403, 'Verify your email to publish public shaders, or save this one as private or unlisted.');
+
 	const forkedKeys = forkSource ? listOwnedAssetKeys(forkSource) : new Set<string>();
 	const verifiedChannels = await Promise.all(body.content.channels.map((channel) => verifyChannel(bucket, channel, user.id, forkedKeys)));
 
@@ -127,7 +138,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		content,
 		name: body.name,
 		description: body.description,
-		visiblity: body.visiblity ?? previousRecord?.visiblity ?? 'public',
+		visiblity,
 		user_id: user.id,
 	};
 	const record = previousRecord

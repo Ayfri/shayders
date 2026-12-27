@@ -3,6 +3,7 @@ import { env, waitUntil } from 'cloudflare:workers';
 import type { RequestHandler } from './$types';
 import { isRecord } from '#features/shaders/model/shader-content.js';
 import {
+	SHADER_USER_QUOTA_BYTES,
 	SHADER_VIDEO_MAX_BYTES,
 	createQuotaSummary,
 	type UploadUrlRequest,
@@ -60,10 +61,13 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (!kind) error(400, 'Unsupported asset type.');
 
 	const storage = await readAssetStorage(pb, bucket, user.id, body.replacingKey);
-	const usedBytes = storage.usedBytes + body.size;
-	assertWithinQuota(usedBytes);
+	assertWithinQuota(storage.usedBytes + body.size);
 
 	const { key, publicUrl } = await putR2Asset(bucket, { userId: user.id, filename: body.filename, mime: body.mime }, file);
+	/** Parallel uploads all pass the check above before any of them is stored, so usage is read again with the file counted. */
+	const { usedBytes } = await readAssetStorage(pb, bucket, user.id, body.replacingKey);
+	if (usedBytes > SHADER_USER_QUOTA_BYTES) await deleteR2Objects(bucket, [key]);
+	assertWithinQuota(usedBytes);
 	if (storage.staleKeys.length > 0) waitUntil(deleteR2Objects(bucket, storage.staleKeys).catch((err) => console.error('Failed to delete stale assets:', err)));
 
 	return Response.json({
