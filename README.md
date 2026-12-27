@@ -14,6 +14,7 @@ Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 - **Real-time editing** with Monaco Editor (same as VS Code)
 - **GLSL and WGSL tooling** - syntax highlighting, autocompletion, hover docs, inline errors with quick fixes and color pickers
 - **WebGL 1, WebGL 2 and WebGPU** - a switch above the preview picks what runs the shader and converts the code between the two WebGL versions
+- **Examples** - `/new?example=webgl`, `webgl2` or `webgpu` opens the shader the home page shows for that API
 - **Shadertoy import** - paste a `mainImage` shader and run it with its code untouched
 - **Multipass rendering** - up to 8 offscreen buffers (`uBufferA` to `uBufferH`) plus a shared `Common` tab
 - **Live preview** with screenshots, video recording and a render quality from 50% to the full screen resolution
@@ -45,6 +46,7 @@ Access these uniforms in your shaders:
 
 ### 🌐 Community Features
 - **Shader sharing** - Publish, fork and discover community shaders
+- **Gallery** - `/gallery` lists every public shader, the home page shows the latest eight
 - **Local drafts** - Without an account, Save keeps the shader in the browser and `/new` reopens it
 - **Search** - Find shaders and creators
 - **User profiles** - View shaders by author
@@ -72,7 +74,7 @@ Access these uniforms in your shaders:
 
 ### Key Components
 
-- **ShaderCanvas**: Canvas and its toolbar, drawn by `ShaderCanvasRuntime` (WebGL) or `WebGpuCanvasRuntime` (WebGPU)
+- **ShaderCanvas**: Canvas with its toolbar (name, API switch, fork) and the controls laid over the picture (quality, screenshot, video, fullscreen), drawn by `ShaderCanvasRuntime` (WebGL) or `WebGpuCanvasRuntime` (WebGPU)
 - **GlslEditor**: Monaco-based editor with GLSL and WGSL language support
 - **ChannelsPanel**: Texture channel management
 - **BuiltinsPanel**: Uniform documentation and controls
