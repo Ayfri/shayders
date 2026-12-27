@@ -12,7 +12,7 @@
 
 <SeoHead
 	title="Create New Shader - Shayders"
-	description="Create a new GLSL shader with our modern editor. Experiment with fragment shaders in real-time."
+	description="Create a new GLSL or WGSL shader with our modern editor. Experiment with WebGL and WebGPU shaders in real-time."
 />
 
 {#key visit}

@@ -1,6 +1,6 @@
 # Shayders
 
-A modern, web-based GLSL shader editor for creating and experimenting with fragment shaders in real-time. Built with SvelteKit, featuring multipass rendering, texture channels, and community shader sharing.
+A modern, web-based GLSL and WGSL shader editor for creating and experimenting with fragment shaders in real-time. Built with SvelteKit, featuring multipass rendering, texture channels, and community shader sharing.
 
 Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 
@@ -11,9 +11,9 @@ Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 ## Features
 
 ### 🎨 Shader Editing
-- **Real-time GLSL editing** with Monaco Editor (same as VS Code)
-- **GLSL tooling** - syntax highlighting, autocompletion, hover docs, inline errors with quick fixes and color pickers
-- **WebGL 1 and WebGL 2** - start a buffer with `#version 300 es` to write GLSL ES 3.00, the whole editor follows and a quick fix converts existing code
+- **Real-time editing** with Monaco Editor (same as VS Code)
+- **GLSL and WGSL tooling** - syntax highlighting, autocompletion, hover docs, inline errors with quick fixes and color pickers
+- **WebGL 1, WebGL 2 and WebGPU** - a switch above the preview picks what runs the shader and converts the code between the two WebGL versions
 - **Shadertoy import** - paste a `mainImage` shader and run it with its code untouched
 - **Multipass rendering** - up to 8 offscreen buffers (`uBufferA` to `uBufferH`) plus a shared `Common` tab
 - **Live preview** with screenshots, video recording and a render quality from 50% to the full screen resolution
@@ -37,8 +37,11 @@ Access these uniforms in your shaders:
 - Automatic texture binding and sampling
 
 ### 🧪 WebGPU (experimental)
+- **WGSL shaders** - the switch starts a WGSL version of the shader and keeps the GLSL code until you leave the page, translating one into the other isn't possible
+- **Compute buffers** - "+ Compute" adds a buffer filled by a compute shader, which can write to any pixel
+- **Buffers with a memory** - every pass reads the previous frame of every buffer, its own included
 - **`/webgpu`** - lists every WebGPU and WGSL feature with what your device supports, next to live WGSL shaders, compute included
-- The editor and the gallery only take GLSL for now, the WGSL runtime in `src/lib/features/shaders/webgpu` isn't wired to them yet
+- Browsers without WebGPU show a message instead of the shader
 
 ### 🌐 Community Features
 - **Shader sharing** - Publish, fork and discover community shaders
@@ -69,8 +72,8 @@ Access these uniforms in your shaders:
 
 ### Key Components
 
-- **ShaderCanvas**: Handles WebGL rendering, uniform binding, and multi-buffer pipeline
-- **GlslEditor**: Monaco-based editor with GLSL language support
+- **ShaderCanvas**: Canvas and its toolbar, drawn by `ShaderCanvasRuntime` (WebGL) or `WebGpuCanvasRuntime` (WebGPU)
+- **GlslEditor**: Monaco-based editor with GLSL and WGSL language support
 - **ChannelsPanel**: Texture channel management
 - **BuiltinsPanel**: Uniform documentation and controls
 - **ShaderPreview**: Live thumbnail generation for shader cards

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { BookOpen, BracesSigma, Camera, GitFork, HardDrive, Import, type LucideIcon, TvMinimal, Wrench } from '@lucide/svelte';
+	import { BookOpen, BracesSigma, Camera, Cpu, GitFork, HardDrive, Import, type LucideIcon, TvMinimal, Wrench } from '@lucide/svelte';
 
 	interface Feature {
 		description: string;
@@ -28,6 +28,11 @@
 			description: 'Every function, variable and uniform documented and searchable. Add uniforms in one click and read their live values.',
 			icon: BookOpen,
 			title: 'Built-ins reference',
+		},
+		{
+			description: 'Pick what runs your shader. The code converts between both WebGL versions, WebGPU adds WGSL and compute buffers.',
+			icon: Cpu,
+			title: 'WebGL 1, WebGL 2, WebGPU',
 		},
 		{
 			description: 'Paste a mainImage shader and run it in one click, on WebGL 2 and with its code untouched.',
@@ -74,7 +79,7 @@
 
 <SeoHead
 	title="Shayders - Online GLSL Shader Editor and Gallery"
-	description="Write WebGL fragment shaders in GLSL with a live preview, multipass buffers and texture channels, then share them and explore the community gallery."
+	description="Write WebGL shaders in GLSL or WebGPU ones in WGSL with a live preview, multipass buffers and texture channels, then share them and explore the community gallery."
 	jsonLd={{
 		'@type': 'CollectionPage',
 		about: 'GLSL fragment shaders',

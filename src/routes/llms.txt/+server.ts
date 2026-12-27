@@ -13,7 +13,7 @@ export const GET: RequestHandler = async () => {
 
 > ${SITE_DESCRIPTION}
 
-Shaders are GLSL ES 1.00 fragment shaders running on WebGL 1, or GLSL ES 3.00 ones running on WebGL 2 when the code starts with \`#version 300 es\`. Each shader has an Image pass, an optional Common block prepended to every pass, and up to 8 offscreen buffers sampled as \`uBufferA\`, \`uBufferB\`... Four texture channels (\`uChannel0\` to \`uChannel3\`) accept images, videos, the webcam or another buffer.
+Shaders are GLSL ES 1.00 fragment shaders running on WebGL 1, or GLSL ES 3.00 ones running on WebGL 2 when the code starts with \`#version 300 es\`, or WGSL ones running on WebGPU, compute buffers included. Each shader has an Image pass, an optional Common block prepended to every pass, and up to 8 offscreen buffers sampled as \`uBufferA\`, \`uBufferB\`... Four texture channels (\`uChannel0\` to \`uChannel3\`) accept images, videos, the webcam or another buffer.
 
 ## Pages
 
