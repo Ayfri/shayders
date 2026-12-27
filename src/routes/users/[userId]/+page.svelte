@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ArrowRight, CalendarDays, CodeXml, HardDrive, MailCheck, RefreshCw, TriangleAlert, Trash2 } from '@lucide/svelte';
+	import { ArrowRight, CalendarDays, CloudOff, CodeXml, HardDrive, MailCheck, RefreshCw, Trash, TriangleAlert } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { auth, logout, requestVerification, throwIfAuthenticatedApiError } from '#features/auth/auth-client.svelte.js';
 	import EditProfileSection from '#features/profile/EditProfileSection.svelte';
@@ -67,7 +67,7 @@
 	const deletedShaders = $derived(data.shaders.filter((shader) => deletedIds.has(shader.id)));
 	const ownerQuota = $derived(createQuotaSummary((data.storage?.usedBytes ?? 0) - deletedShaders.reduce((total, shader) => total + shader.assetBytes, 0)));
 	const uploadedMediaCount = $derived(Math.max(0, (data.storage?.mediaCount ?? 0) - deletedShaders.reduce((total, shader) => total + shader.mediaCount, 0)));
-	const stats = $derived([
+	const stats = $derived(data.loadFailed ? [] : [
 		{ label: 'Shaders', value: shaders.length },
 		...(isOwner
 			? [
@@ -75,7 +75,7 @@
 				{ label: 'Unlisted', value: shaders.filter((shader) => shader.visiblity === 'unlisted').length },
 				{ label: 'Private', value: shaders.filter((shader) => shader.visiblity === 'private').length },
 			]
-			: [{ label: 'Media', value: uploadedMediaCount }]),
+			: [{ label: 'Media', value: shaders.reduce((total, shader) => total + shader.mediaCount, 0) }]),
 	]);
 
 	async function resendVerificationCode() {
@@ -134,7 +134,7 @@
 	ogType="profile"
 	ogImage={data.profileUser.avatarUrl ?? undefined}
 	ogImageAlt={data.profileUser.avatarUrl ? `${data.profileUser.name}'s avatar` : undefined}
-	robots={publicShaders.length > 0 ? undefined : 'noindex, follow'}
+	robots={publicShaders.length > 0 || data.loadFailed ? undefined : 'noindex, follow'}
 	{jsonLd}
 />
 
@@ -150,7 +150,7 @@
 		<div class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_70%_120%_at_15%_0%,--alpha(var(--color-accent)/14%),transparent_70%)]"></div>
 
 		<div class="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10 sm:flex-row sm:items-end sm:justify-between lg:px-10 lg:py-14">
-			<div class="flex items-center gap-5">
+			<div class="flex min-w-0 items-center gap-5">
 				<div class="rounded-full bg-linear-to-br from-accent to-fuchsia-400 p-0.5 shadow-[0_0_40px_-8px_var(--color-accent)]">
 					<div class="rounded-full bg-background p-0.5"><UserAvatar src={avatarUrl} alt="{displayName}'s avatar" size={20} /></div>
 				</div>
@@ -184,14 +184,16 @@
 		<div class="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
 			<div>
 				<h2 class="text-xl font-semibold text-white">{isOwner ? 'Your library' : 'Shaders'}</h2>
-				<p class="mt-1 text-sm text-muted">
+				<p class="mt-1 text-sm text-muted wrap-anywhere">
 					{isOwner ? 'Everything you made, including private and unlisted work.' : `Public work published by ${displayName}.`}
 				</p>
 			</div>
 			<ShaderSortNav label="Sort profile shaders" selected={data.selectedSort} />
 		</div>
 
-		{#if shaders.length === 0}
+		{#if data.loadFailed}
+			<EmptyState icon={CloudOff} title="The shaders could not be loaded.">The database is not answering, reload the page in a moment.</EmptyState>
+		{:else if shaders.length === 0}
 			<EmptyState icon={CodeXml} title="No shaders yet.">
 				{#if isOwner}
 					Start with a new shader and build out your library from here.
@@ -211,9 +213,9 @@
 									onclick={() => (confirmId = shader.id)}
 									aria-label="Delete shader"
 									title="Delete shader"
-									class="absolute right-3 top-3 rounded-md bg-black/60 p-1.5 text-muted opacity-0 transition-all hover:text-red-300 group-hover:opacity-100 pointer-coarse:opacity-100"
+									class="absolute right-3 top-3 rounded-md bg-black/60 p-1.5 text-muted opacity-0 transition-all hover:text-red-300 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
 								>
-									<Trash2 size={14} />
+									<Trash size={14} />
 								</button>
 							{/if}
 						{/snippet}
@@ -297,7 +299,7 @@
 							{:else}
 								<p class="mt-2 text-sm text-muted">Delete your account with all its shaders and uploads.</p>
 								<Button onclick={() => (confirmDeleteAccount = true)} variant="danger" class="mt-3">
-									<Trash2 size={14} />
+									<Trash size={14} />
 									Delete my account
 								</Button>
 							{/if}

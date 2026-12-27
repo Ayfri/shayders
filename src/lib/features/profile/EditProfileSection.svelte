@@ -80,7 +80,10 @@
 		passwordLoading = true;
 		passwordSuccess = false;
 		try {
-			await pb.collection('users').update(auth.user.id, { oldPassword, password: newPassword, passwordConfirm: newPasswordConfirm });
+			const { email, id } = auth.user;
+			await pb.collection('users').update(id, { oldPassword, password: newPassword, passwordConfirm: newPasswordConfirm });
+			/** PocketBase revokes every token of the account on a password change, this one included. */
+			await pb.collection('users').authWithPassword(email, newPassword);
 			oldPassword = '';
 			newPassword = '';
 			newPasswordConfirm = '';

@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { ClientResponseError } from 'pocketbase';
 import { getAvatarUrl } from '#lib/pocketbase.js';
 import { readAssetStorage } from '#lib/server/shader-assets.js';
 import { countStoredAssets, deserializeShaderContent, hydrateChannels, sumStoredAssetBytes } from '#features/shaders/model/shader-content.js';
@@ -9,7 +10,11 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const { pb } = locals;
 	const selectedSort = normalizeShaderSort(url.searchParams.get('sort'));
-	const profileUser = await pb.collection('users').getOne(params.userId).catch(() => error(404, 'User not found'));
+	const profileUser = await pb.collection('users').getOne(params.userId).catch((err: unknown) => {
+		if (err instanceof ClientResponseError && err.status === 404) error(404, "This user doesn't exist or may have been removed.");
+		console.error('Failed to load a profile:', err);
+		error(503, 'The database is not answering, reload the page in a moment.');
+	});
 	const isOwner = locals.user?.id === profileUser.id;
 
 	const [shaders, storage] = await Promise.all([
@@ -22,7 +27,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 				sort: getShaderListSort(selectedSort),
 			})
 			.then((result) => result.items)
-			.catch(() => []),
+			.catch((err: unknown) => {
+				console.error("Failed to load a profile's shaders:", err);
+				return null;
+			}),
 		/** Read from R2 like the upload quota, so the owner sees the same usage the server enforces. */
 		isOwner
 			? readAssetStorage(pb, env.ASSETS_STORAGE, profileUser.id).then(({ mediaCount, usedBytes }) => ({ mediaCount, usedBytes }))
@@ -31,6 +39,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 
 	return {
 		isOwner,
+		loadFailed: !shaders,
 		profileUser: {
 			avatarUrl: getAvatarUrl(profileUser),
 			created: profileUser.created,
@@ -39,7 +48,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			verified: profileUser.verified ?? false,
 		},
 		selectedSort,
-		shaders: shaders.map((shader) => ({
+		shaders: (shaders ?? []).map((shader) => ({
 			assetBytes: sumStoredAssetBytes(shader.content),
 			id: shader.id,
 			name: shader.name,

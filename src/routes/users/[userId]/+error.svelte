@@ -1,6 +1,14 @@
 <script lang="ts">
-	import { UserX } from '@lucide/svelte';
+	import { page } from '$app/state';
+	import { CloudOff, UserX } from '@lucide/svelte';
 	import ErrorPage from '#components/ui/ErrorPage.svelte';
+
+	const notFound = $derived(page.status === 404);
 </script>
 
-<ErrorPage icon={UserX} status={404} title="User Not Found" message="This user doesn't exist or may have been removed." />
+<ErrorPage
+	icon={notFound ? UserX : CloudOff}
+	status={page.status}
+	title={notFound ? 'User Not Found' : 'Profile Unavailable'}
+	message={page.error?.message ?? 'An unexpected error occurred.'}
+/>
