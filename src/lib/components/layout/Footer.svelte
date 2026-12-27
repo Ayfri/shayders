@@ -12,6 +12,7 @@
 				{ href: '/#features', label: 'Features' },
 				{ href: '/#gallery', label: 'Gallery' },
 				{ href: '/search', label: 'Search' },
+				{ href: '/webgpu', label: 'WebGPU support' },
 			],
 			title: 'Product',
 		},
