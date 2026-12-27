@@ -1,16 +1,19 @@
 import { ChannelTextureManager } from '#features/shaders/canvas/channel-textures.js';
 import {
-	buildBufferStates,
+	attachPingPong,
+	type BufferFormat,
+	buildLocs,
 	createQuadBuffer,
 	destroyBufferStates,
 	enableShaderExtensions,
-	FLOAT_TEXTURE_TYPE,
 	type InternalBufState,
 	listUserBufferIds,
+	pickBufferFormat,
 	renderPasses,
 	resizeBufferTextures,
-	UNSIGNED_BYTE_TEXTURE_TYPE,
 } from '#features/shaders/canvas/gl-utils.js';
+import { ProgramCompiler } from '#features/shaders/canvas/program-compiler.js';
+import { buildPassSource, needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
 import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
 const IDLE_FRAME_DELAY_MS = 200;
@@ -19,6 +22,7 @@ const SNAPSHOT_CONCURRENCY = 4;
 const SNAPSHOT_TIMEOUT_MS = 5000;
 
 interface PendingCapture {
+	/** Set once the shader is compiled, a slow driver must not leave the card black. */
 	deadline: number;
 	reject: (reason: unknown) => void;
 	resolve: (bitmap: ImageBitmap | PromiseLike<ImageBitmap>) => void;
@@ -39,8 +43,10 @@ export class ShaderPreviewRenderer {
 	private readonly userOrder: string[];
 	private animationFrame = 0;
 	private capture: PendingCapture | null = null;
+	private compiler: ProgramCompiler | null = null;
+	private compiling = 0;
 	private destroyed = false;
-	private fboTextureType = UNSIGNED_BYTE_TEXTURE_TYPE;
+	private format: BufferFormat | null = null;
 	private fps = 0;
 	private frameCount = 0;
 	private freezeTime: number;
@@ -64,7 +70,7 @@ export class ShaderPreviewRenderer {
 		this.userOrder = listUserBufferIds(buffers);
 		/** Previews never open the webcam, a gallery page asking for camera access would be unexpected. */
 		const previewChannels = channels.filter((channel) => channel.type !== 'webcam');
-		this.gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false });
+		this.gl = canvas.getContext(needsWebGL2(buffers) ? 'webgl2' : 'webgl', { alpha: false, antialias: false, depth: false, stencil: false }) as WebGLRenderingContext | null;
 		this.channelTextures = new ChannelTextureManager(() => previewChannels, () => this.gl, {
 			autoplayVideos: false,
 			onTextureLoad: () => this.requestFrame(),
@@ -72,33 +78,23 @@ export class ShaderPreviewRenderer {
 		if (!this.gl || !buffers.some((buffer) => buffer.id === 'image')) return;
 
 		enableShaderExtensions(this.gl);
-		if (this.gl.getExtension('OES_texture_float')) {
-			this.gl.getExtension('OES_texture_float_linear');
-			this.fboTextureType = FLOAT_TEXTURE_TYPE;
-		}
-
 		canvas.width = Math.max(1, Math.floor(width));
 		canvas.height = Math.max(1, Math.floor(height));
-		const { errors, states } = buildBufferStates({
-			buffers,
-			commonCode: buffers.find((buffer) => buffer.id === 'common')?.code ?? '',
-			fboTextureType: this.fboTextureType,
-			gl: this.gl,
-			height: canvas.height,
-			renderOrder: [...this.userOrder, 'image'],
-			width: canvas.width,
-		});
-		for (const error of errors) console.error('Shader preview error:', error);
-		for (const [id, state] of states) this.bufferStates.set(id, state);
+		this.compiler = new ProgramCompiler(this.gl);
+		this.format = pickBufferFormat(this.gl, buffers);
+		for (const buffer of buffers) {
+			if (buffer.id !== 'common') void this.compilePass(this.gl, this.compiler, this.format, buffers, buffer);
+		}
 
 		this.quadBuffer = createQuadBuffer(this.gl);
 		this.channelTextures.sync();
 		if (canvas instanceof HTMLCanvasElement) {
 			this.resizeObserver = new ResizeObserver(([entry]) => this.resize(entry.contentRect.width, entry.contentRect.height));
 			this.resizeObserver.observe(canvas);
+			/** The shader compiles in the background, what sits behind the canvas stays visible until the first frame. */
+			canvas.style.visibility = 'hidden';
 		}
-		/** Drawn synchronously so a freshly inserted canvas never flashes an empty frame. */
-		this.frame();
+		this.requestFrame();
 	}
 
 	public get time(): number {
@@ -116,7 +112,7 @@ export class ShaderPreviewRenderer {
 			return promise;
 		}
 		this.capture?.reject(new DOMException('Superseded by a newer capture', 'AbortError'));
-		this.capture = { deadline: performance.now() + SNAPSHOT_TIMEOUT_MS, reject, resolve, settleFrames: this.frameCount + settleFrames };
+		this.capture = { deadline: 0, reject, resolve, settleFrames: this.frameCount + settleFrames };
 		this.requestFrame();
 		return promise;
 	}
@@ -130,6 +126,7 @@ export class ShaderPreviewRenderer {
 		this.capture = null;
 		this.resizeObserver?.disconnect();
 		this.channelTextures.destroy();
+		this.compiler?.destroy();
 		if (!this.gl) return;
 		destroyBufferStates(this.gl, this.bufferStates);
 		if (this.quadBuffer) this.gl.deleteBuffer(this.quadBuffer);
@@ -147,6 +144,21 @@ export class ShaderPreviewRenderer {
 	public setMouse(x: number, y: number): void {
 		this.mouseX = x;
 		this.mouseY = y;
+	}
+
+	private async compilePass(gl: WebGLRenderingContext, compiler: ProgramCompiler, format: BufferFormat, buffers: ShaderBuffer[], buffer: ShaderBuffer): Promise<void> {
+		const state: InternalBufState = { fbo: [null, null], locs: null, prevIdx: 0, program: null, texture: [null, null] };
+		if (buffer.id !== 'image') attachPingPong(gl, state, this.canvas.width, this.canvas.height, format);
+		this.bufferStates.set(buffer.id, state);
+		this.compiling += 1;
+		const { error, program } = await compiler.compile(buildPassSource(buffers, buffer));
+		this.compiling -= 1;
+		if (!program) {
+			console.error('Shader preview error:', `[${buffer.label}] ${error}`);
+			return;
+		}
+		state.program = program;
+		state.locs = buildLocs(gl, program);
 	}
 
 	private elapsedSeconds(): number {
@@ -174,10 +186,10 @@ export class ShaderPreviewRenderer {
 	private resize(width: number, height: number): void {
 		const nextWidth = Math.floor(width);
 		const nextHeight = Math.floor(height);
-		if (!this.gl || nextWidth <= 0 || nextHeight <= 0 || (nextWidth === this.canvas.width && nextHeight === this.canvas.height)) return;
+		if (!this.gl || !this.format || nextWidth <= 0 || nextHeight <= 0 || (nextWidth === this.canvas.width && nextHeight === this.canvas.height)) return;
 		this.canvas.width = nextWidth;
 		this.canvas.height = nextHeight;
-		resizeBufferTextures(this.gl, this.bufferStates, nextWidth, nextHeight, this.fboTextureType);
+		resizeBufferTextures(this.gl, this.bufferStates, nextWidth, nextHeight, this.format);
 		/** Resizing cleared the canvas, drawing now instead of on the next rAF avoids painting one black frame. */
 		cancelAnimationFrame(this.animationFrame);
 		window.clearTimeout(this.idleTimer);
@@ -187,6 +199,11 @@ export class ShaderPreviewRenderer {
 	private frame(): void {
 		this.animationFrame = 0;
 		if (!this.gl || this.destroyed) return;
+		this.compiler?.poll();
+		if (this.compiling > 0) {
+			this.requestFrame();
+			return;
+		}
 
 		const now = performance.now();
 		const deltaTime = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : 0;
@@ -198,7 +215,7 @@ export class ShaderPreviewRenderer {
 			deltaTime,
 			elapsed: this.time,
 			fps: this.fps,
-			frameCount: this.frameCount,
+			frameCount: this.frameCount + 1,
 			height: this.canvas.height,
 			isMouseDown: this.hovered,
 			mouseX: this.hovered ? this.mouseX : -1,
@@ -207,8 +224,10 @@ export class ShaderPreviewRenderer {
 			width: this.canvas.width,
 		});
 		this.frameCount += 1;
+		if (this.canvas instanceof HTMLCanvasElement) this.canvas.style.visibility = '';
 
 		const capture = this.capture;
+		if (capture) capture.deadline ||= now + SNAPSHOT_TIMEOUT_MS;
 		if (capture && (now >= capture.deadline || (this.frameCount >= capture.settleFrames && !this.channelTextures.loading))) {
 			this.capture = null;
 			capture.resolve(this.readFrame(this.gl));

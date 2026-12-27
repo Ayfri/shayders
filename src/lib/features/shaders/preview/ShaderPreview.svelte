@@ -21,12 +21,22 @@
 		stillCanvas.getContext('bitmaprenderer')?.transferFromImageBitmap(bitmap);
 	}
 
-	/** Every card gets a still frame whatever its scroll position, only the hovered card holds a live WebGL context. */
+	/** Cards get a still frame one screen before they scroll into view, only the hovered card holds a live WebGL context. */
 	function snapshot(element: HTMLElement) {
 		const controller = new AbortController();
-		const { height, width } = element.getBoundingClientRect();
-		renderPreviewSnapshot(buffers, channels, width, height, controller.signal).then(showStill, () => {});
-		return () => controller.abort();
+		/** Read here and not in the observer, so new props take a new still. */
+		const shader = { buffers, channels };
+		const observer = new IntersectionObserver((entries) => {
+			if (!entries.some((entry) => entry.isIntersecting)) return;
+			observer.disconnect();
+			const { height, width } = element.getBoundingClientRect();
+			renderPreviewSnapshot(shader.buffers, shader.channels, width, height, controller.signal).then(showStill, () => {});
+		}, { root: element.closest('main'), rootMargin: '100% 0px' });
+		observer.observe(element);
+		return () => {
+			observer.disconnect();
+			controller.abort();
+		};
 	}
 
 	function attachRenderer(canvas: HTMLCanvasElement) {
