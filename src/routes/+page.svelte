@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { BookOpen, BracesSigma, Camera, Cpu, GitFork, HardDrive, Import, type LucideIcon, TvMinimal, Wrench } from '@lucide/svelte';
+	import { BookOpen, BracesSigma, Camera, GitFork, HardDrive, Import, type LucideIcon, TvMinimal, Wrench } from '@lucide/svelte';
 
 	interface Feature {
 		description: string;
@@ -15,9 +15,9 @@
 			title: 'Texture channels',
 		},
 		{
-			description: 'Completion for builtins, locals and Common symbols, hover docs that show the matched overload, semantic highlighting.',
+			description: 'Completion for builtins, locals and Common symbols, hover docs and semantic highlighting, in GLSL and in WGSL.',
 			icon: BracesSigma,
-			title: 'Real GLSL tooling',
+			title: 'Real code tooling',
 		},
 		{
 			description: 'Catches WebGL 1 and WebGL 2 pitfalls and unused symbols, fixes them with Alt+Enter. Compile errors land in the right buffer.',
@@ -28,11 +28,6 @@
 			description: 'Every function, variable and uniform documented and searchable. Add uniforms in one click and read their live values.',
 			icon: BookOpen,
 			title: 'Built-ins reference',
-		},
-		{
-			description: 'Pick what runs your shader. The code converts between both WebGL versions, WebGPU adds WGSL and compute buffers.',
-			icon: Cpu,
-			title: 'WebGL 1, WebGL 2, WebGPU',
 		},
 		{
 			description: 'Paste a mainImage shader and run it in one click, on WebGL 2 and with its code untouched.',
@@ -60,43 +55,23 @@
 </script>
 
 <script lang="ts">
-	import { ArrowDown, ArrowRight, CloudOff, CodeXml, Layers, Play, Zap } from '@lucide/svelte';
+	import { ArrowRight, CloudOff, CodeXml, Layers, Play, Zap } from '@lucide/svelte';
+	import ApiShowcase from '#features/home/ApiShowcase.svelte';
 	import HeroShader from '#features/home/HeroShader.svelte';
 	import ShaderCard from '#features/shaders/preview/ShaderCard.svelte';
-	import ShaderSortNav from '#features/shaders/preview/ShaderSortNav.svelte';
 	import SeoHead from '#components/SeoHead.svelte';
+	import Button from '#components/ui/Button.svelte';
 	import EmptyState from '#components/ui/EmptyState.svelte';
 	import { plural } from '#lib/format.js';
-	import { buildSiteUrl, getShaderPath, getUserProfilePath, SITE_URL } from '#lib/site.js';
-	import { sortShaders } from '#features/shaders/model/shader-list.js';
+	import { getUserProfilePath } from '#lib/site.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	const shaders = $derived(sortShaders(data.shaders, data.selectedSort));
-	const visibleAuthors = $derived(new Set(shaders.map((shader) => shader.authorId)).size);
 </script>
 
 <SeoHead
-	title="Shayders - Online GLSL Shader Editor and Gallery"
+	title="Shayders - Online Shader Editor for WebGL and WebGPU"
 	description="Write WebGL shaders in GLSL or WebGPU ones in WGSL with a live preview, multipass buffers and texture channels, then share them and explore the community gallery."
-	jsonLd={{
-		'@type': 'CollectionPage',
-		about: 'GLSL fragment shaders',
-		isPartOf: { '@id': `${SITE_URL}/#website` },
-		mainEntity: {
-			'@type': 'ItemList',
-			itemListElement: shaders.map((shader, index) => ({
-				'@type': 'ListItem',
-				name: shader.name,
-				position: index + 1,
-				url: buildSiteUrl(getShaderPath(shader.id)),
-			})),
-			numberOfItems: data.totalShaders,
-		},
-		name: 'Explore Shaders',
-		url: `${SITE_URL}/`,
-	}}
 />
 
 {#snippet primaryCta(label: string)}
@@ -110,6 +85,13 @@
 	</a>
 {/snippet}
 
+{#snippet galleryLink()}
+	<Button href="/gallery" size="lg">
+		{data.totalShaders > data.shaders.length ? `See all ${data.totalShaders}` : 'Open the gallery'}
+		<ArrowRight size={14} />
+	</Button>
+{/snippet}
+
 <div class="min-h-full bg-background text-foreground">
 	<section class="relative isolate overflow-hidden border-b border-border">
 		<div class="absolute inset-0 -z-10">
@@ -117,24 +99,23 @@
 		</div>
 		<div class="pointer-events-none absolute inset-0 -z-10 bg-linear-to-b from-background/10 via-background/35 to-background"></div>
 
-		<div class="mx-auto flex min-h-[min(78svh,680px)] max-w-6xl flex-col justify-center px-6 py-20 lg:px-10">
-			<h1 class="max-w-3xl text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl">
-				Write GLSL.
-				<span class="block bg-linear-to-r from-accent-light via-sky-400 to-fuchsia-400 bg-clip-text text-transparent">Watch it come alive.</span>
+		<div class="mx-auto flex min-h-[min(50svh,460px)] max-w-6xl flex-col justify-center px-6 py-12 lg:px-10">
+			<h1 class="max-w-4xl text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl">
+				Write shaders.
+				<span class="block bg-linear-to-r from-accent-light via-sky-400 to-fuchsia-400 bg-clip-text text-transparent">Watch them come alive.</span>
 			</h1>
 
 			<p class="mt-6 max-w-xl text-base leading-7 text-foreground/80 sm:text-lg">
-				A shader editor in your browser with a live WebGL preview, multipass buffers, texture channels and real GLSL tooling. The background is a shader too, move your mouse over it.
+				One editor in your browser for WebGL 1, WebGL 2 and WebGPU, with a live preview as you type. The background is a shader too, move your mouse over it.
 			</p>
 
 			<div class="mt-8 flex flex-wrap items-center gap-3">
 				{@render primaryCta('Start coding')}
 				<a
-					href="#gallery"
+					href="/gallery"
 					class="inline-flex items-center gap-2 rounded-lg border border-border bg-background/60 px-5 py-2.5 text-sm text-foreground backdrop-blur transition-colors hover:border-subtle hover:bg-panel"
 				>
 					Explore the gallery
-					<ArrowDown size={15} />
 				</a>
 			</div>
 
@@ -145,6 +126,39 @@
 					<span class="font-semibold text-foreground">{plural(data.totalShaders, 'public shader')}</span> and counting, no account needed to start.
 				{/if}
 			</p>
+		</div>
+	</section>
+
+	<section id="apis" class="mx-auto max-w-6xl scroll-mt-4 px-6 pt-10 pb-16 lg:px-10">
+		<div class="mb-6 max-w-4xl">
+			<h2 class="text-3xl font-bold tracking-tight text-white sm:text-4xl">Pick your engine</h2>
+			<p class="mt-3 text-muted">All three run live below. Switch any time in the editor, it converts your code between WebGL 1 and WebGL 2.</p>
+		</div>
+		<ApiShowcase />
+	</section>
+
+	<section id="gallery" class="scroll-mt-4 border-y border-border bg-surface/40">
+		<div class="mx-auto max-w-6xl px-6 py-16 lg:px-10">
+			<div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+				<div>
+					<h2 class="text-3xl font-bold tracking-tight text-white sm:text-4xl">Latest shaders</h2>
+					<p class="mt-3 text-sm leading-6 text-muted">Hover a card to play it, open it to read the code and tweak it live.</p>
+				</div>
+				{@render galleryLink()}
+			</div>
+
+			{#if data.loadFailed}
+				<EmptyState icon={CloudOff} title="The gallery could not be loaded.">The database is not answering, reload the page in a moment.</EmptyState>
+			{:else if data.shaders.length === 0}
+				<EmptyState icon={CodeXml} title="No public shaders yet.">Publish the first shader and start the gallery.</EmptyState>
+			{:else}
+				<!-- Always two rows of cards from the `sm` breakpoint: 2 columns show four of them, 4 columns all eight. -->
+				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-lg:[&>:nth-child(n+5)]:hidden">
+					{#each data.shaders as shader (shader.id)}
+						<ShaderCard {shader} author={{ href: getUserProfilePath(shader.authorId), name: shader.authorName }} />
+					{/each}
+				</div>
+			{/if}
 		</div>
 	</section>
 
@@ -207,34 +221,6 @@
 					<p class="text-sm leading-6 text-muted">{feature.description}</p>
 				</article>
 			{/each}
-		</div>
-	</section>
-
-	<section id="gallery" class="scroll-mt-4 border-t border-border bg-surface/40">
-		<div class="mx-auto max-w-6xl px-6 py-16 lg:px-10">
-			<div class="mb-8 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-				<div>
-					<h2 class="text-3xl font-bold tracking-tight text-white sm:text-4xl">Explore shaders</h2>
-					<p class="mt-3 max-w-2xl text-sm leading-6 text-muted">
-						Hover a card to play it, open it to read the code and tweak it live.
-						{#if !data.loadFailed}{plural(data.totalShaders, 'public shader')}, {plural(visibleAuthors, 'creator')} on this page.{/if}
-					</p>
-				</div>
-
-				<ShaderSortNav label="Sort public shaders" selected={data.selectedSort} hash="gallery" />
-			</div>
-
-			{#if data.loadFailed}
-				<EmptyState icon={CloudOff} title="The gallery could not be loaded.">The database is not answering, reload the page in a moment.</EmptyState>
-			{:else if shaders.length === 0}
-				<EmptyState icon={CodeXml} title="No public shaders yet.">Publish the first shader and start the gallery.</EmptyState>
-			{:else}
-				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-					{#each shaders as shader (shader.id)}
-						<ShaderCard {shader} author={{ href: getUserProfilePath(shader.authorId), name: shader.authorName }} />
-					{/each}
-				</div>
-			{/if}
 		</div>
 	</section>
 

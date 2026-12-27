@@ -1,36 +1,7 @@
-import { createPocketBase } from '#lib/pocketbase.js';
-import type { ShadersResponse, UsersResponse } from '#lib/pocketbase-types.js';
-import { getShaderListSort, normalizeShaderSort } from '#features/shaders/model/shader-list.js';
-import { hydrateShaderContent } from '#features/shaders/model/shader-content.js';
+import { listGalleryPage } from '#features/shaders/server/public-gallery.js';
 import type { PageServerLoad } from './$types.js';
 
-export const load: PageServerLoad = async ({ url }) => {
-	const pb = createPocketBase();
-	const selectedSort = normalizeShaderSort(url.searchParams.get('sort'));
+/** Two rows of four cards. */
+const LATEST_SHADERS = 8;
 
-	try {
-		const result = await pb.collection('shaders').getList<ShadersResponse<unknown, { user_id?: UsersResponse }>>(1, 24, {
-			filter: 'visiblity = "public"',
-			sort: getShaderListSort(selectedSort),
-			expand: 'user_id',
-		});
-
-		return {
-			loadFailed: false,
-			selectedSort,
-			totalShaders: result.totalItems,
-			shaders: result.items.map((shader) => ({
-				id: shader.id,
-				name: shader.name,
-				description: shader.description ?? '',
-				created: shader.created,
-				...hydrateShaderContent(shader.content),
-				authorId: shader.user_id,
-				authorName: shader.expand?.user_id?.name || 'Unknown',
-			})),
-		};
-	} catch (err) {
-		console.error('Failed to load public shaders:', err);
-		return { loadFailed: true, selectedSort, shaders: [], totalShaders: 0 };
-	}
-};
+export const load: PageServerLoad = () => listGalleryPage(1, LATEST_SHADERS, 'newest');
