@@ -16,6 +16,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		});
 
 		return {
+			loadFailed: false,
 			selectedSort,
 			totalShaders: result.totalItems,
 			shaders: result.items.map((shader) => ({
@@ -31,6 +32,6 @@ export const load: PageServerLoad = async ({ url }) => {
 		};
 	} catch (err) {
 		console.error('Failed to load public shaders:', err);
-		return { selectedSort, shaders: [], totalShaders: 0 };
+		return { loadFailed: true, selectedSort, shaders: [], totalShaders: 0 };
 	}
 };

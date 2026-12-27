@@ -55,7 +55,7 @@
 </script>
 
 <script lang="ts">
-	import { ArrowDown, ArrowRight, CodeXml, Layers, Play, Zap } from '@lucide/svelte';
+	import { ArrowDown, ArrowRight, CloudOff, CodeXml, Layers, Play, Zap } from '@lucide/svelte';
 	import HeroShader from '#features/home/HeroShader.svelte';
 	import ShaderCard from '#features/shaders/preview/ShaderCard.svelte';
 	import ShaderSortNav from '#features/shaders/preview/ShaderSortNav.svelte';
@@ -134,7 +134,11 @@
 			</div>
 
 			<p class="mt-8 text-sm text-muted">
-				<span class="font-semibold text-foreground">{plural(data.totalShaders, 'public shader')}</span> and counting, no account needed to start.
+				{#if data.loadFailed}
+					No account needed to start.
+				{:else}
+					<span class="font-semibold text-foreground">{plural(data.totalShaders, 'public shader')}</span> and counting, no account needed to start.
+				{/if}
 			</p>
 		</div>
 	</section>
@@ -207,15 +211,17 @@
 				<div>
 					<h2 class="text-3xl font-bold tracking-tight text-white sm:text-4xl">Explore shaders</h2>
 					<p class="mt-3 max-w-2xl text-sm leading-6 text-muted">
-						Hover a card to play it, open it to read the code and tweak it live. {plural(data.totalShaders, 'public shader')},
-						{plural(visibleAuthors, 'creator')} on this page.
+						Hover a card to play it, open it to read the code and tweak it live.
+						{#if !data.loadFailed}{plural(data.totalShaders, 'public shader')}, {plural(visibleAuthors, 'creator')} on this page.{/if}
 					</p>
 				</div>
 
 				<ShaderSortNav label="Sort public shaders" selected={data.selectedSort} hash="gallery" />
 			</div>
 
-			{#if shaders.length === 0}
+			{#if data.loadFailed}
+				<EmptyState icon={CloudOff} title="The gallery could not be loaded.">The database is not answering, reload the page in a moment.</EmptyState>
+			{:else if shaders.length === 0}
 				<EmptyState icon={CodeXml} title="No public shaders yet.">Publish the first shader and start the gallery.</EmptyState>
 			{:else}
 				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
