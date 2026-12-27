@@ -190,8 +190,8 @@
 	<div class="flex min-w-0 max-w-full shrink-0 flex-col overflow-hidden bg-surface" style:width={vertical ? undefined : `${size}px`} style:height={vertical ? `${size}px` : undefined}>
 		<div role="tablist" aria-label="Buffers" class="flex shrink-0 items-stretch overflow-x-auto overflow-y-hidden border-b border-border bg-panel">
 			{#each buffers as buffer (buffer.id)}
-				{@const isActive = activeBufferId === buffer.id}
-				{@const thumb = editorSettings.bufferPreviews ? thumbnails[buffer.id] : null}
+				{const isActive = $derived(activeBufferId === buffer.id)}
+				{const thumb = $derived(editorSettings.bufferPreviews ? thumbnails[buffer.id] : null)}
 				<div
 					role="tab"
 					aria-selected={isActive}
@@ -335,7 +335,7 @@
 {/if}
 
 {#if contextMenu}
-	{@const { bufferId, bufferLabel } = contextMenu}
+	{const { bufferId, bufferLabel } = $derived(contextMenu)}
 	<!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
 	<div
 		class="fixed inset-0 z-40"

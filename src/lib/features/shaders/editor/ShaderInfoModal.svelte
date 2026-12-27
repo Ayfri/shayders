@@ -82,7 +82,7 @@
 				{@render fieldLabel('Visibility')}
 				<div role="radiogroup" aria-label="Visibility" class="flex flex-col gap-1.5">
 					{#each VISIBILITY_OPTIONS as choice (choice.value)}
-						{@const isSelected = visibilityDraft === choice.value}
+						{const isSelected = $derived(visibilityDraft === choice.value)}
 						<button
 							type="button"
 							role="radio"

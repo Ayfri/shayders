@@ -191,7 +191,7 @@
 			{#if visibleUniforms.length > 0}
 				{@render sectionTitle('Uniforms')}
 				{#each visibleUniforms as u (u.name)}
-					{@const present = presentNames.has(u.name)}
+					{const present = $derived(presentNames.has(u.name))}
 					<div class="flex items-baseline gap-1 px-4 py-1 hover:bg-panel group">
 						<button
 							onclick={() => onToggle?.(u.name, u.type)}

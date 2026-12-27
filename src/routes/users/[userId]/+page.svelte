@@ -203,7 +203,7 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 				{#each shaders as shader (shader.id)}
-					{@const visibility = getVisibilityOption(shader.visiblity)}
+					{const visibility = $derived(getVisibilityOption(shader.visiblity))}
 					<ShaderCard {shader}>
 						{#snippet overlay()}
 							{#if isOwner && confirmId !== shader.id}

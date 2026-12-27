@@ -140,7 +140,7 @@
 		</div>
 	{/if}
 	{#each CHANNEL_SLOT_IDS as id (id)}
-		{@const message = slotMessages[id]}
+		{const message = $derived(slotMessages[id])}
 		<ChannelSlot
 			accept={SHADER_FILE_ACCEPT}
 			{assignableBuffers}

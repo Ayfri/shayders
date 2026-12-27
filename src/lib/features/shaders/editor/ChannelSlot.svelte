@@ -192,7 +192,7 @@
 	{#if assignableBuffers.length > 0}
 		<div class="flex flex-wrap gap-1 px-0.5">
 			{#each assignableBuffers as buffer (buffer.id)}
-				{@const isSelected = channel?.type === 'buffer' && channel.bufferId === buffer.id}
+				{const isSelected = $derived(channel?.type === 'buffer' && channel.bufferId === buffer.id)}
 				<button
 					type="button"
 					onclick={() => onAssignBuffer(buffer)}

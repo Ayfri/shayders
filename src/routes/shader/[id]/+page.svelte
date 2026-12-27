@@ -18,11 +18,11 @@
 		<p class="text-sm">This shader is private.</p>
 	</div>
 {:else}
-	{@const { shader } = data}
-	{@const url = buildSiteUrl(getShaderPath(shader.id))}
-	{@const authorUrl = buildSiteUrl(getUserProfilePath(shader.authorId))}
-	{@const source = shader.buffers.map((buffer) => `// ${buffer.label}\n${buffer.code}`).join('\n\n')}
-	{@const description = truncateText(shader.description) || `${shader.name}, a GLSL fragment shader by ${shader.authorName} with a live WebGL preview on ${SITE_NAME}.`}
+	{const { shader } = $derived(data)}
+	{const url = $derived(buildSiteUrl(getShaderPath(shader.id)))}
+	{const authorUrl = $derived(buildSiteUrl(getUserProfilePath(shader.authorId)))}
+	{const source = $derived(shader.buffers.map((buffer) => `// ${buffer.label}\n${buffer.code}`).join('\n\n'))}
+	{const description = $derived(truncateText(shader.description) || `${shader.name}, a GLSL fragment shader by ${shader.authorName} with a live WebGL preview on ${SITE_NAME}.`)}
 	<SeoHead
 		title="{shader.name} by {shader.authorName} - {SITE_NAME}"
 		{description}
