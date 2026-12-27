@@ -17,7 +17,7 @@ Shaders are GLSL ES 1.00 fragment shaders running on WebGL 1, or GLSL ES 3.00 on
 
 ## Pages
 
-- [Shader gallery](${SITE_URL}/): public shaders from the community, sorted by date or name
+- [Shader gallery](${SITE_URL}/gallery): public shaders from the community, sorted by date or name
 - [New shader](${SITE_URL}/new): open the editor with a starter shader, no account needed to experiment
 - [Search](${SITE_URL}/search): find shaders and creators by name
 - [WebGPU support](${SITE_URL}/webgpu): every WebGPU and WGSL feature explained, what the current device supports and a live compute shader

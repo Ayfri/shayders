@@ -22,6 +22,7 @@
 	/** The layout data keeps the user it was loaded with, so `sessionUser` is stale after a logout. */
 	const currentUser = $derived(auth.isHydrated ? auth.user : sessionUser);
 	const isEditor = $derived(page.url.pathname === '/new');
+	const isGallery = $derived(page.url.pathname === '/gallery');
 
 	afterNavigate(() => (searchOpen = false));
 
@@ -39,7 +40,13 @@
 		</a>
 
 		<nav class="flex items-center gap-3 text-sm sm:ml-4">
-			<a href="/#gallery" class="hidden rounded-md px-3 py-1.5 text-muted transition-colors hover:bg-panel hover:text-foreground sm:block">Gallery</a>
+			<a
+				href="/gallery"
+				aria-current={isGallery ? 'page' : undefined}
+				class={['rounded-md px-2 py-1.5 transition-colors hover:bg-panel hover:text-foreground sm:px-3', isGallery ? 'text-foreground' : 'text-muted']}
+			>
+				Gallery
+			</a>
 			<a
 				href="/new"
 				aria-current={isEditor ? 'page' : undefined}

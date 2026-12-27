@@ -83,7 +83,7 @@
 		{#if !data.hasQuery}
 			<p class="text-center text-sm text-muted">
 				The search bar in the header gives live suggestions from any page.
-				<a href="/#gallery" class="inline-flex items-center gap-1 text-accent transition-colors hover:text-accent-light">
+				<a href="/gallery" class="inline-flex items-center gap-1 text-accent transition-colors hover:text-accent-light">
 					Or browse the gallery <ArrowRight size={13} />
 				</a>
 			</p>

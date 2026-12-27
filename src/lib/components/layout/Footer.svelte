@@ -10,7 +10,7 @@
 			links: [
 				{ href: '/new', label: 'New shader' },
 				{ href: '/#features', label: 'Features' },
-				{ href: '/#gallery', label: 'Gallery' },
+				{ href: '/gallery', label: 'Gallery' },
 				{ href: '/search', label: 'Search' },
 				{ href: '/webgpu', label: 'WebGPU support' },
 			],
@@ -40,7 +40,7 @@
 				<img src={logo} alt="" class="size-7" />
 				Shayders
 			</a>
-			<p class="max-w-xs leading-6">Write, preview and share GLSL fragment shaders right in your browser.</p>
+			<p class="max-w-xs leading-6">Write, preview and share WebGL and WebGPU shaders right in your browser.</p>
 			<div class="flex items-center gap-2">
 				<a
 					href="https://github.com/Ayfri/shayders"
