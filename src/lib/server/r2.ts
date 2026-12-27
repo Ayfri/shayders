@@ -9,7 +9,8 @@ export interface StoredObjectHead {
 	size: number;
 }
 
-const ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+/** `s-maxage` caps the edge copy at a day, so a deleted file stops being served without purging every Cloudflare location. */
+const ASSET_CACHE_CONTROL = 'public, max-age=31536000, s-maxage=86400, immutable';
 /** Both `list` and `delete` cap at 1000 keys per call. */
 const R2_PAGE_SIZE = 1000;
 const UUID_LENGTH = 36;
@@ -42,8 +43,9 @@ function objectHeaders(object: R2Object): Headers {
 	return headers;
 }
 
-function resolveRange(range: R2Range, size: number): [start: number, end: number] {
-	if ('suffix' in range) return [Math.max(0, size - range.suffix), size - 1];
+/** R2 returns every range key with the unused ones undefined, so `'suffix' in range` is always true. */
+function resolveRange(range: { length?: number; offset?: number; suffix?: number }, size: number): [start: number, end: number] {
+	if (range.suffix !== undefined) return [Math.max(0, size - range.suffix), size - 1];
 	const start = range.offset ?? 0;
 	return [start, range.length === undefined ? size - 1 : start + range.length - 1];
 }
@@ -71,7 +73,8 @@ export async function streamR2Asset(bucket: R2Bucket, key: string, request: Requ
 	const headers = objectHeaders(object);
 	if (!('body' in object)) return new Response(null, { status: 304, headers });
 
-	if (object.range) {
+	/** R2 also sets `range` on full reads, only a Range request may get a 206, which the edge cache refuses to store. */
+	if (isRangeRequest && object.range) {
 		const [start, end] = resolveRange(object.range, object.size);
 		headers.set('content-range', `bytes ${start}-${end}/${object.size}`);
 		return new Response(object.body, { status: 206, headers });
