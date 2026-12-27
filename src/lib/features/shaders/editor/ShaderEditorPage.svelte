@@ -43,6 +43,8 @@
 		type ChannelEntry,
 		type ShaderBuffer,
 	} from '#features/shaders/model/shader-content.js';
+	import { applyTweaks, decodeTweaks, encodeTweaks, findTweaks } from '#features/shaders/tweaks/tweaks.js';
+	import TweaksPanel from '#features/shaders/tweaks/TweaksPanel.svelte';
 	import { setShaderState, ShaderState } from '#features/shaders/model/shader-state.svelte.js';
 
 	/** The `initial*` props are read once, the route remounts the editor with `{#key}` to open another shader. */
@@ -85,12 +87,16 @@
 	/** Code left behind by a switch between GLSL and WGSL, nothing translates one into the other. */
 	let shelf = $state.raw<Partial<Record<ShaderLanguage, ShaderBuffer[]>>>({});
 	let thumbnails = $state.raw<Record<string, string>>({});
+	/** Code the sliders were made from. It stays the same while they move, their ranges and the choice of numbers depend on it. */
+	let tweakBase = $state.raw(start.buffers);
+	let tweakValues = $state.raw<Record<string, number[]>>({});
 	let uniformValues = $state.raw<Record<string, string>>({});
 	/** The webcam only opens on a click, even when the browser already granted it to the site for another shader. */
 	let webcamAllowed = $state(false);
 	let webcamFailed = $state(false);
 
 	const activeChannels = $derived(webcamAllowed ? channels : channels.map((channel) => (channel.type === 'webcam' ? { ...channel, type: null } : channel)));
+	const tweaks = $derived(findTweaks(tweakBase));
 	const webcamBlocked = $derived(!webcamAllowed && channels.some((channel) => channel.type === 'webcam'));
 
 	function currentShader(): EditableShader {
@@ -173,9 +179,13 @@
 	/** Local storage doesn't exist during SSR, so the draft replaces the initial shader once mounted. */
 	onMount(() => {
 		const draft = viewOnly ? null : readShaderDraft(shaderState.currentShaderId);
-		if (!draft) return;
-		openShader(draft);
-		draftRestored = true;
+		if (draft) {
+			openShader(draft);
+			draftRestored = true;
+			return;
+		}
+		const shared = decodeTweaks(location.hash.slice(1), tweaks);
+		if (Object.keys(shared).length > 0) setTweaks(shared);
 	});
 
 	function discardDraft() {
@@ -252,8 +262,36 @@
 
 	/** Colors in globals or `const` need a compile, the runtime keeps one in flight per buffer so a drag stays responsive. */
 	function previewCode(bufferId: string, code: string) {
-		const preview = withLatestBufferCode(buffersWithLatestCode(), bufferId, code);
-		if (!shaderCanvas?.hotUpdate(preview)) shaderCanvas?.run(false, preview);
+		preview(withLatestBufferCode(buffersWithLatestCode(), bufferId, code));
+	}
+
+	function preview(next: ShaderBuffer[]) {
+		if (!shaderCanvas?.hotUpdate(next)) shaderCanvas?.run(false, next);
+	}
+
+	/** Any edit made outside of the sliders gives them new numbers to start from. */
+	function syncTweaks() {
+		const current = buffersWithLatestCode();
+		const expected = applyTweaks(tweakBase, tweaks, tweakValues);
+		if (current.length === expected.length && current.every(({ code, id }, index) => id === expected[index].id && code === expected[index].code)) return;
+		tweakBase = current;
+		tweakValues = {};
+	}
+
+	function setTweaks(values: Record<string, number[]>) {
+		tweakValues = values;
+		const next = applyTweaks(tweakBase, tweaks, values);
+		applyBuffers(next);
+		preview(next);
+	}
+
+	function changeTweak(id: string, numbers: number[]) {
+		syncTweaks();
+		setTweaks({ ...tweakValues, [id]: numbers });
+	}
+
+	async function copyTweaksLink() {
+		await navigator.clipboard.writeText(`${location.origin}${location.pathname}#${encodeTweaks(tweakValues)}`);
 	}
 
 	/**
@@ -265,6 +303,7 @@
 		const hot = untrack(() => shaderCanvas?.hotUpdate(buffersWithLatestCode())) ?? false;
 		const timer = window.setTimeout(() => {
 			buffers = buffersWithLatestCode();
+			syncTweaks();
 			shaderCanvas?.run(false);
 		}, hot ? 1000 : 250);
 		return () => window.clearTimeout(timer);
@@ -394,26 +433,38 @@
 		{#if webcamBlocked}
 			{@render notice(webcamFailed ? 'The webcam is blocked or missing, check the permission in your browser.' : 'This shader uses your webcam. The image stays in your browser.', webcamFailed ? 'Try again' : 'Turn on webcam', allowWebcam)}
 		{/if}
-		<div class="min-h-0 flex-1">
-			{#key language}
-				<ShaderCanvas
-					bind:this={shaderCanvas}
-					{buffers}
-					channels={activeChannels}
-					bind:error
-					bind:uniformValues
-					bind:thumbnails
-					isSavingLocally={!viewOnly && !auth.isLoggedIn}
-					{language}
-					onApiChange={switchApi}
-					onOpenInfo={() => (infoModal = 'edit')}
-					onWebcamError={handleWebcamError}
+		<div class="relative flex min-h-0 flex-1 flex-col">
+			<div class="min-h-0 flex-1">
+				{#key language}
+					<ShaderCanvas
+						bind:this={shaderCanvas}
+						{buffers}
+						channels={activeChannels}
+						bind:error
+						bind:uniformValues
+						bind:thumbnails
+						isSavingLocally={!viewOnly && !auth.isLoggedIn}
+						{language}
+						onApiChange={switchApi}
+						onOpenInfo={() => (infoModal = 'edit')}
+						onWebcamError={handleWebcamError}
+						{viewOnly}
+						{authorId}
+						{authorName}
+						onFork={forkProject}
+					/>
+				{/key}
+			</div>
+			{#if tweaks.length > 0}
+				<TweaksPanel
+					onChange={changeTweak}
+					onCopyLink={viewOnly && tweakBase === start.buffers ? copyTweaksLink : undefined}
+					onReset={() => setTweaks({})}
+					{tweaks}
+					values={tweakValues}
 					{viewOnly}
-					{authorId}
-					{authorName}
-					onFork={forkProject}
 				/>
-			{/key}
+			{/if}
 		</div>
 	</div>
 

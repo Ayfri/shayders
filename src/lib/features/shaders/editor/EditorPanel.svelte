@@ -119,8 +119,8 @@
 	const isShadertoy = $derived(language === 'glsl' && isShadertoyShader(value));
 	const showConvertModal = $derived(isShadertoy && !declinedConversions.has(activeBufferId));
 
-	/** Stacked viewers start with the code hidden so the shader gets the screen, switching layout applies that default again. */
-	let visible = $derived(!viewOnly || sideBySide.current);
+	/** Visitors start on the picture, Monaco only loads once they ask for the code. */
+	let visible = $derived(!viewOnly);
 	/** Size picked by dragging, dropped on a layout switch since a width doesn't make sense as a height. The default half comes from CSS so SSR gets it right. */
 	let draggedSize = $derived.by<number | null>(() => {
 		void sideBySide.current;
@@ -186,12 +186,10 @@
 {#if !visible}
 	<button
 		onclick={() => (visible = true)}
-		class="flex h-10 w-full shrink-0 items-center justify-center gap-2 border-t border-border bg-panel text-xs text-muted transition-colors hover:bg-surface hover:text-accent wide:h-full wide:w-8 wide:border-l wide:border-t-0"
-		title="Show editor"
-		aria-label="Show code"
+		class="flex h-10 w-full shrink-0 items-center justify-center gap-2 border-t border-border bg-panel text-xs text-muted transition-colors hover:bg-surface hover:text-accent wide:h-full wide:w-8 wide:flex-col wide:border-l wide:border-t-0"
 	>
 		<ChevronLeft size={16} class="rotate-90 wide:rotate-0" />
-		<span class="wide:hidden">Show code</span>
+		<span class="wide:[writing-mode:vertical-rl]">See the code</span>
 	</button>
 {:else}
 	{#if sideBySide.current}
