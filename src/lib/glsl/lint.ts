@@ -1,15 +1,17 @@
-import { BUILTIN_DOCS, UNIFORM_DOCS } from '#lib/glsl/builtins.js';
+import { builtinDocs, UNIFORM_DOCS } from '#lib/glsl/builtins.js';
 import {
+	acceptsType,
 	ASSIGN_OPS,
 	BINARY_PRECEDENCE,
 	BUILTIN_TYPES,
 	type Declaration,
 	GlslUnit,
-	PARAM_QUALIFIERS,
+	overloadParamTypes,
 	type Range,
 	STATEMENT_KEYWORDS,
 	SWIZZLE_SETS,
 } from '#lib/glsl/unit.js';
+import { ES3_VERSION } from '#lib/glsl/version.js';
 
 export type GlslSeverity = 'error' | 'warning' | 'info' | 'hint';
 
@@ -49,13 +51,20 @@ const ES1_FALLBACKS: Readonly<Partial<Record<string, (x: string) => string>>> = 
 	trunc: (x) => `sign(${x}) * floor(abs(${x}))`,
 };
 
+/** WebGL 1 extensions that are part of WebGL 2. */
+const CORE_EXTENSION_RE = /^#\s*extension\s+(GL_OES_standard_derivatives|GL_EXT_shader_texture_lod|GL_EXT_frag_depth)\b/;
+
 /** WebGL 1 names of texture functions missing from GLSL ES 1.00 fragment shaders, for a `sampler2D` and a `samplerCube` first argument. */
 const TEXTURE_RENAMES: Readonly<Record<string, readonly [string, string]>> = {
 	texture: ['texture2D', 'textureCube'],
 	texture2DLod: ['texture2DLodEXT', 'textureCubeLodEXT'],
 	texture2DProjLod: ['texture2DProjLodEXT', 'texture2DProjLodEXT'],
 	textureCubeLod: ['texture2DLodEXT', 'textureCubeLodEXT'],
+	textureGrad: ['texture2DGradEXT', 'textureCubeGradEXT'],
 	textureLod: ['texture2DLodEXT', 'textureCubeLodEXT'],
+	textureProj: ['texture2DProj', 'texture2DProj'],
+	textureProjGrad: ['texture2DProjGradEXT', 'texture2DProjGradEXT'],
+	textureProjLod: ['texture2DProjLodEXT', 'texture2DProjLodEXT'],
 };
 
 function isFloatFamily(type: string | null): boolean {
@@ -79,27 +88,11 @@ function editDistance(a: string, b: string): number {
 	return rows[a.length][b.length];
 }
 
-const builtinParamFloatCache = new Map<string, boolean>();
-
-/** True when every overload of the builtin takes a float-family value at `index`, so an int literal there never compiles in GLSL ES 1.00. */
-function builtinParamIsFloat(name: string, index: number): boolean {
-	const key = `${name}:${index}`;
-	const cached = builtinParamFloatCache.get(key);
-	if (cached !== undefined) return cached;
-	const types = (BUILTIN_DOCS[name]?.signature.split('\n') ?? []).flatMap((overload) => {
-		const params = overload.slice(overload.indexOf('(') + 1, overload.lastIndexOf(')')).split(',');
-		const words = params[index]?.trim().split(/\s+/).filter((word) => !PARAM_QUALIFIERS.has(word)) ?? [];
-		return words.length >= 2 ? [words[0]] : [];
-	});
-	const result = types.length > 0 && types.every((type) => FLOAT_PARAM_TYPE_RE.test(type));
-	builtinParamFloatCache.set(key, result);
-	return result;
-}
-
 /** Collects diagnostics with their quick fixes for one buffer. */
 class GlslLinter {
 	readonly diagnostics: GlslDiagnostic[] = [];
 	private readonly unit: GlslUnit;
+	private upgradeFixCache: GlslFix | null = null;
 
 	constructor(source: string, sharedSources: readonly string[]) {
 		this.unit = new GlslUnit(source, sharedSources.map((shared) => new GlslUnit(shared)));
@@ -112,9 +105,113 @@ class GlslLinter {
 		for (let i = 0; i < tokens.length; i++) {
 			const token = tokens[i];
 			if (token.kind === 'int' || token.kind === 'float') this.checkLiteral(i);
-			else if (token.kind === 'ident' && this.unit.text(i + 1) === '(' && this.unit.match[i + 1] > i) this.checkCall(i);
+			else if (token.kind === 'directive') this.checkDirective(i);
+			else if (token.kind !== 'ident' || this.unit.text(i - 1) === '.') continue;
+			else if (this.unit.text(i + 1) === '(' && this.unit.match[i + 1] > i) this.checkCall(i);
+			else this.checkName(i);
 		}
 		return this.diagnostics;
+	}
+
+	/** Rewrites a WebGL 1 buffer in GLSL ES 3.00: version line, output, renamed functions, extensions that became built in. */
+	upgrade(): GlslTextEdit[] {
+		const { unit } = this;
+		const docs = builtinDocs(true);
+		const edits = unit.tokens.some(({ text }) => text === 'gl_FragColor' || text === 'gl_FragData') ? this.outputEdits() : [];
+		for (const [index, { end, kind, start, text }] of unit.tokens.entries()) {
+			if (kind === 'directive') {
+				if (/^#\s*version\b/.test(text) || CORE_EXTENSION_RE.test(text)) edits.push(this.removal(start, end));
+			} else if (kind === 'ident' && unit.text(index - 1) !== '.' && unit.findFunctions(text).length === 0) {
+				const renamed = text === 'varying' || text === 'attribute' ? 'in' : docs[text]?.renamed;
+				if (renamed) edits.push(this.replace(index, index + 1, renamed));
+			}
+		}
+		/** Two insertions at the same offset have no defined order. */
+		const first = edits.find(({ end }) => end === 0);
+		if (first) first.text = `${ES3_VERSION}\n${first.text}`;
+		else edits.push({ end: 0, start: 0, text: `${ES3_VERSION}\n` });
+		return edits;
+	}
+
+	private get upgradeFix(): GlslFix {
+		return (this.upgradeFixCache ??= { edits: this.upgrade(), title: 'Convert this buffer to WebGL 2' });
+	}
+
+	/** Offset after the opening directives and `precision` lines, never inside an `#if` block. */
+	private headerEnd(): number {
+		const { unit } = this;
+		let depth = 0;
+		let end = 0;
+		for (let i = 0; i < unit.tokens.length; i++) {
+			const { kind, text } = unit.tokens[i];
+			if (kind === 'directive') depth += /^#\s*if/.test(text) ? 1 : /^#\s*endif/.test(text) ? -1 : 0;
+			else if (text === 'precision' && unit.statementEnd(i) > i) i = unit.statementEnd(i);
+			else break;
+			if (depth === 0) end = unit.tokens[i].end;
+		}
+		return end;
+	}
+
+	/** Replaces `gl_FragColor` with the output the buffer declares, or with a new `outColor`. */
+	private outputEdits(): GlslTextEdit[] {
+		const { unit } = this;
+		const declared = [unit, ...unit.shared].flatMap(({ declarations }) => declarations).find(({ kind, qualifier, type }) => kind === 'global' && qualifier === 'out' && type === 'vec4');
+		const name = declared?.name ?? 'outColor';
+		const edits: GlslTextEdit[] = [];
+		if (!declared) {
+			const offset = this.headerEnd();
+			/** A `precision` line further down, or in an `#ifdef` holding more than that, comes too late for the output. */
+			const hasPrecision = [unit.source.slice(0, offset), ...unit.shared.map(({ source }) => source)].some((code) => /\bprecision\b/.test(code));
+			const declaration = `out ${hasPrecision ? '' : 'highp '}vec4 ${name};`;
+			edits.push({ end: offset, start: offset, text: offset > 0 ? `\n${declaration}` : `${declaration}\n` });
+		}
+		for (const [index, { text }] of unit.tokens.entries()) {
+			if (text === 'gl_FragColor') edits.push(this.replace(index, index + 1, name));
+			else if (text === 'gl_FragData' && unit.text(index + 1) === '[' && unit.text(index + 2) === '0') edits.push(this.replace(index, index + 4, name));
+		}
+		return edits;
+	}
+
+	private checkDirective(index: number): void {
+		const { text, start, end } = this.unit.tokens[index];
+		const extension = this.unit.es3 ? CORE_EXTENSION_RE.exec(text)?.[1] : undefined;
+		if (!extension) return;
+		this.report({
+			code: 'core-extension',
+			fixes: [{ edits: [this.removal(start, end)], preferred: true, title: 'Remove this line' }],
+			from: index,
+			message: `${extension} is built into WebGL 2, this line does nothing.`,
+			severity: 'warning',
+			unnecessary: true,
+		});
+	}
+
+	/** Built-in variables and keywords this GLSL version doesn't have. */
+	private checkName(index: number): void {
+		const { unit } = this;
+		const name = unit.text(index);
+		if (unit.es3 && (name === 'varying' || name === 'attribute')) {
+			this.report({ code: 'es1-name', fixes: [{ edits: [this.replace(index, index + 1, 'in')], preferred: true, title: `Change to 'in'` }], from: index, message: `WebGL 2 shaders write 'in' instead of '${name}'.`, severity: 'error' });
+		}
+		if (!name.startsWith('gl_')) return;
+		const doc = builtinDocs(unit.es3)[name];
+		if (doc?.extension && !this.hasExtension(doc.extension)) this.reportMissingExtension(index, name, doc.extension);
+		if (!doc?.unavailable) return;
+		const fixes: GlslFix[] = [];
+		if (doc.renamed) fixes.push({ edits: [this.replace(index, index + 1, doc.renamed)], preferred: true, title: `Change to '${doc.renamed}'` });
+		else if (name === 'gl_FragColor' || name === 'gl_FragData') fixes.push({ edits: this.outputEdits(), preferred: true, title: `Write to an 'out vec4' output instead` });
+		else if (!unit.es3 && !builtinDocs(true)[name].unavailable) fixes.push(this.upgradeFix);
+		this.report({ code: unit.es3 ? 'es1-name' : 'es3-builtin', fixes, from: index, message: `${name}: ${doc.unavailable}`, severity: 'error' });
+	}
+
+	private reportMissingExtension(index: number, name: string, extension: string): void {
+		this.report({
+			code: 'missing-extension',
+			fixes: [{ edits: this.enableExtension(extension), preferred: true, title: `Add '#extension ${extension} : enable'` }, this.upgradeFix],
+			from: index,
+			message: `${name} needs '#extension ${extension} : enable' at the top of the shader.`,
+			severity: 'error',
+		});
 	}
 
 	private report(diagnostic: Omit<GlslDiagnostic, 'start' | 'end' | 'fixes'> & { from: number; to?: number; fixes?: GlslFix[] }): void {
@@ -139,11 +236,11 @@ class GlslLinter {
 		const lineStart = source.lastIndexOf('\n', start - 1) + 1;
 		const newline = source.indexOf('\n', end);
 		const lineEnd = newline < 0 ? source.length : newline;
-		const trailing = /^[ \t]*/.exec(source.slice(end, lineEnd))![0].length;
+		const trailing = /^[ \t\r]*/.exec(source.slice(end, lineEnd))![0].length;
 		if (source.slice(lineStart, start).trim() !== '' || end + trailing !== lineEnd) return { end: end + trailing, start, text: '' };
 		let removeEnd = newline < 0 ? lineEnd : lineEnd + 1;
-		const blankAfter = /^[ \t]*\n/.exec(source.slice(removeEnd))?.[0].length ?? 0;
-		if (blankAfter > 0 && (lineStart === 0 || /\n[ \t]*\n$/.test(source.slice(0, lineStart)))) removeEnd += blankAfter;
+		const blankAfter = /^[ \t\r]*\n/.exec(source.slice(removeEnd))?.[0].length ?? 0;
+		if (blankAfter > 0 && (lineStart === 0 || /\n[ \t\r]*\n$/.test(source.slice(0, lineStart)))) removeEnd += blankAfter;
 		return { end: removeEnd, start: lineStart, text: '' };
 	}
 
@@ -199,7 +296,7 @@ class GlslLinter {
 			if (kind === 'global' || kind === 'uniform') {
 				if ((counts.get(name) ?? 0) > 1) continue;
 				const removal = this.removeDeclaration(declaration);
-				const label = kind === 'uniform' ? 'Uniform' : declaration.qualifier === 'const' ? 'Constant' : 'Global variable';
+				const label = kind === 'uniform' ? 'Uniform' : declaration.qualifier === 'const' ? 'Constant' : declaration.qualifier === 'out' ? 'Output' : 'Global variable';
 				this.report({
 					code: kind === 'uniform' ? 'unused-uniform' : 'unused-variable',
 					fixes: removal ? [{ edits: [removal], preferred: true, title: `Remove unused ${label.toLowerCase()} '${name}'` }] : [],
@@ -322,33 +419,35 @@ class GlslLinter {
 	private checkLiteral(index: number): void {
 		const { unit } = this;
 		const { text } = unit.tokens[index];
-		if (/[fF]$/.test(text) && !/^0[xX]/.test(text)) {
+		if (!unit.es3 && /[fF]$/.test(text) && !/^0[xX]/.test(text)) {
 			const fixed = text.slice(0, -1);
 			this.report({
 				code: 'float-suffix',
-				fixes: [{ edits: [this.replace(index, index + 1, /[.eE]/.test(fixed) ? fixed : `${fixed}.0`)], preferred: true, title: `Remove the 'f' suffix` }],
+				fixes: [{ edits: [this.replace(index, index + 1, /[.eE]/.test(fixed) ? fixed : `${fixed}.0`)], preferred: true, title: `Remove the 'f' suffix` }, this.upgradeFix],
 				from: index,
 				message: `WebGL 1 shaders don't accept the 'f' after a number.`,
 				severity: 'error',
 			});
 			return;
 		}
-		if (/[uU]$/.test(text)) {
+		if (!unit.es3 && /[uU]$/.test(text)) {
 			this.report({
 				code: 'uint-literal',
-				fixes: [{ edits: [this.replace(index, index + 1, text.slice(0, -1))], preferred: true, title: `Remove the 'u' suffix` }],
+				fixes: [{ edits: [this.replace(index, index + 1, text.slice(0, -1))], preferred: true, title: `Remove the 'u' suffix` }, this.upgradeFix],
 				from: index,
 				message: `WebGL 1 shaders have no unsigned integers ('u' numbers).`,
 				severity: 'error',
 			});
 			return;
 		}
-		if (/^\d+$/.test(text) && this.intNeedsFloat(index)) {
+		const needed = /^\d+$/.test(text) ? this.neededScalar(index) : null;
+		if (needed) {
+			const fixed = needed === 'float' ? `${text}.0` : `${text}u`;
 			this.report({
-				code: 'int-to-float',
-				fixes: [{ edits: [this.replace(index, index + 1, `${text}.0`)], preferred: true, title: `Change to '${text}.0'` }],
+				code: `int-to-${needed}`,
+				fixes: [{ edits: [this.replace(index, index + 1, fixed)], preferred: true, title: `Change to '${fixed}'` }],
 				from: index,
-				message: `WebGL 1 never turns an int into a float on its own, write '${text}.0'.`,
+				message: `GLSL never turns an int into a ${needed} on its own, write '${fixed}'.`,
 				severity: 'error',
 			});
 			return;
@@ -356,32 +455,53 @@ class GlslLinter {
 		if (unit.tokens[index].kind === 'float') this.checkRedundantArithmetic(index);
 	}
 
-	/** Int literal used where only a float fits: arithmetic or comparison with a float operand, float assignment or return, float builtin argument. */
-	private intNeedsFloat(index: number): boolean {
+	/** Type an int literal should have when an int doesn't fit: next to a float or uint operand, in an assignment, a return or an argument. */
+	private neededScalar(index: number): 'float' | 'uint' | null {
 		const { unit } = this;
+		const scalarOf = (type: string | null | undefined) => (isFloatFamily(type ?? null) ? 'float' : type && /^(?:uint|uvec[234])$/.test(type) ? 'uint' : null);
 		let before = index - 1;
 		if (unit.isUnary(before)) before--;
 		const previous = unit.text(before);
 		const next = unit.text(index + 1);
-		const isArithmetic = (operator: string) => (BINARY_PRECEDENCE[operator] ?? 0) >= 2;
-		if (isArithmetic(previous) && !unit.isUnary(before) && isFloatFamily(unit.typeBefore(before - 1))) return true;
-		if (isArithmetic(next) && isFloatFamily(unit.typeAfter(index + 2).type)) return true;
-		if (ASSIGN_OPS.has(previous)) {
+		/** Shifts are left out, their two operands may have different types. */
+		const isArithmetic = (operator: string) => (BINARY_PRECEDENCE[operator] ?? 0) >= 2 || operator === '&' || operator === '|' || operator === '^';
+		const beside = (isArithmetic(previous) && !unit.isUnary(before) ? scalarOf(unit.typeBefore(before - 1)) : null)
+			?? (isArithmetic(next) ? scalarOf(unit.typeAfter(index + 2).type) : null);
+		if (beside) return beside;
+		if (ASSIGN_OPS.has(previous) && previous !== '<<=' && previous !== '>>=') {
 			const target = unit.typeBefore(before - 1);
-			return previous === '=' ? target === 'float' : isFloatFamily(target);
+			const scalar = scalarOf(target);
+			return previous !== '=' || target === scalar ? scalar : null;
 		}
-		if (previous === 'return' && next === ';') return unit.enclosingFunction(index)?.returnType === 'float';
+		if (previous === 'return' && next === ';') {
+			const type = unit.enclosingFunction(index)?.returnType;
+			return type === 'float' || type === 'uint' ? type : null;
+		}
 		if ((previous === '(' || previous === ',') && (next === ',' || next === ')')) {
 			const call = this.enclosingCall(index);
-			if (!call) return false;
+			if (!call) return null;
 			const user = unit.findFunctions(call.name);
-			if (user.length > 0) return user.length === 1 && user[0].fn.params[call.argument]?.type === 'float';
-			return builtinParamIsFloat(call.name, call.argument);
+			if (user.length === 0) return this.paramIsFloat(call.name, call.argument, call.open) ? 'float' : null;
+			const type = user.length === 1 ? user[0].fn.params[call.argument]?.type : undefined;
+			return type === 'float' || type === 'uint' ? type : null;
 		}
-		return false;
+		return null;
 	}
 
-	private enclosingCall(index: number): { name: string; argument: number } | null {
+	/** True when every overload of the builtin fitting the other arguments takes a float at `index`. An int literal says nothing, it may be the same mistake. */
+	private paramIsFloat(name: string, index: number, open: number): boolean {
+		const { unit } = this;
+		const types = unit.callArgs(open).map((range, position) => {
+			const isIntLiteral = range.end - range.start === 1 && /^\d+$/.test(unit.text(range.start));
+			return position === index || isIntLiteral ? null : unit.expressionType(range);
+		});
+		const overloads = (builtinDocs(unit.es3)[name]?.signature.split('\n') ?? [])
+			.map(overloadParamTypes)
+			.filter((params) => params.length >= types.length && types.every((type, position) => type === null || type === 'genType' || acceptsType(params[position], type)));
+		return overloads.length > 0 && overloads.every((params) => FLOAT_PARAM_TYPE_RE.test(params[index]));
+	}
+
+	private enclosingCall(index: number): { name: string; argument: number; open: number } | null {
 		const { unit } = this;
 		let argument = 0;
 		for (let i = index - 1; i >= 0; i--) {
@@ -390,7 +510,7 @@ class GlslLinter {
 			else if (text === ',') argument++;
 			else if (text === '(') {
 				const callee = unit.tokens[i - 1];
-				return callee?.kind === 'ident' && !STATEMENT_KEYWORDS.has(callee.text) ? { argument, name: callee.text } : null;
+				return callee?.kind === 'ident' && !STATEMENT_KEYWORDS.has(callee.text) ? { argument, name: callee.text, open: i } : null;
 			} else if (text === ';' || text === '{' || text === '}' || text === '[') return null;
 		}
 		return null;
@@ -424,19 +544,30 @@ class GlslLinter {
 		}
 	}
 
-	/** Builtins missing from WebGL 1 (GLSL ES 3.00 only) or behind an extension the buffer doesn't enable. */
+	/** Builtins this GLSL version doesn't have, or behind an extension the buffer doesn't enable. */
 	private checkAvailability(index: number, name: string, args: Range[], call: Range): boolean {
 		const { unit } = this;
-		const doc = BUILTIN_DOCS[name];
+		const doc = builtinDocs(unit.es3)[name];
+		if (unit.es3) {
+			if (!doc?.unavailable) return false;
+			this.report({
+				code: 'es1-name',
+				fixes: doc.renamed ? [{ edits: [this.replace(index, index + 1, doc.renamed)], preferred: true, title: `Change to '${doc.renamed}'` }] : [],
+				from: index,
+				message: `${name}(): ${doc.unavailable}`,
+				severity: 'error',
+			});
+			return true;
+		}
 		const cube = args.length > 0 && unit.rangeType(args[0]) === 'samplerCube';
 		const renamed = TEXTURE_RENAMES[name]?.[cube ? 1 : 0];
 		if (renamed) {
-			const extension = BUILTIN_DOCS[renamed]?.extension;
+			const { extension } = builtinDocs(false)[renamed];
 			this.report({
 				code: 'es3-builtin',
-				fixes: [{ edits: [this.replace(index, index + 1, renamed), ...(extension ? this.enableExtension(extension) : [])], preferred: true, title: `Change to '${renamed}'` }],
+				fixes: [{ edits: [this.replace(index, index + 1, renamed), ...(extension ? this.enableExtension(extension) : [])], preferred: true, title: `Change to '${renamed}'` }, this.upgradeFix],
 				from: index,
-				message: doc?.unavailable ? `${name}(): ${doc.unavailable}` : `${name}() only exists in WebGL 2 shaders, WebGL 1 uses ${renamed}().`,
+				message: `${name}(): ${doc.unavailable}`,
 				severity: 'error',
 			});
 			return true;
@@ -447,7 +578,7 @@ class GlslLinter {
 			const wrapped = text && name !== 'round' && !unit.fitsWithoutParens(call.start, call.end, 5) ? `(${text})` : text;
 			this.report({
 				code: 'es3-builtin',
-				fixes: wrapped ? [{ edits: [this.replace(call.start, call.end, wrapped)], preferred: true, title: `Change to '${wrapped}'` }] : [],
+				fixes: [...(wrapped ? [{ edits: [this.replace(call.start, call.end, wrapped)], preferred: true, title: `Change to '${wrapped}'` }] : []), this.upgradeFix],
 				from: index,
 				message: `${name}(): ${doc.unavailable}`,
 				severity: 'error',
@@ -455,13 +586,7 @@ class GlslLinter {
 			return true;
 		}
 		if (doc?.extension && !this.hasExtension(doc.extension)) {
-			this.report({
-				code: 'missing-extension',
-				fixes: [{ edits: this.enableExtension(doc.extension), preferred: true, title: `Add '#extension ${doc.extension} : enable'` }],
-				from: index,
-				message: `${name}() needs '#extension ${doc.extension} : enable' at the top of the shader.`,
-				severity: 'error',
-			});
+			this.reportMissingExtension(index, `${name}()`, doc.extension);
 			return true;
 		}
 		return false;
@@ -473,7 +598,8 @@ class GlslLinter {
 
 	/** Inserts the directive once, at the top of the buffer, a later "fix all" may repeat the edit so it is idempotent through `hasExtension`. */
 	private enableExtension(extension: string): GlslTextEdit[] {
-		return this.hasExtension(extension) ? [] : [{ end: 0, start: 0, text: `#extension ${extension} : enable\n` }];
+		const offset = this.unit.codeStart;
+		return this.hasExtension(extension) ? [] : [{ end: offset, start: offset, text: `#extension ${extension} : enable\n` }];
 	}
 
 	private checkCall(index: number): void {
@@ -612,8 +738,8 @@ class GlslLinter {
 
 	private checkConstructor(index: number, name: string, args: Range[], call: Range): void {
 		const { unit } = this;
-		const vector = /^([ib]?)vec([234])$/.exec(name);
-		const isScalar = name === 'float' || name === 'int' || name === 'bool';
+		const vector = /^([ibu]?)vec([234])$/.exec(name);
+		const isScalar = name === 'float' || name === 'int' || name === 'uint' || name === 'bool';
 		if (!vector && !isScalar) return;
 
 		if (args.length === 1) {
@@ -653,7 +779,7 @@ class GlslLinter {
 		const first = args[0];
 		const baseRange = { end: first.end - 2, start: first.start };
 		const baseType = unit.rangeType(baseRange);
-		const baseMatch = baseType ? /^([ib]?)vec([234])$/.exec(baseType) : null;
+		const baseMatch = baseType ? /^([ibu]?)vec([234])$/.exec(baseType) : null;
 		if (!set || swizzle.length !== size || !baseMatch || baseMatch[1] !== vector[1] || [...swizzle].some((char) => set.indexOf(char) >= Number(baseMatch[2]))) return;
 		const baseText = unit.slice(baseRange.start, baseRange.end);
 		const text = Number(baseMatch[2]) === size && swizzle === set.slice(0, size) ? baseText : `${baseText}.${swizzle}`;
@@ -662,12 +788,19 @@ class GlslLinter {
 }
 
 /**
- * Lints one buffer: unused symbols, statements without effect, GLSL ES 1.00 pitfalls and simplifications, every finding carries its quick fixes.
+ * Lints one buffer: unused symbols, statements without effect, pitfalls of its GLSL version and simplifications, every finding carries its quick fixes.
  * `sharedSources` are buffers compiled in the same scope: Common for a pass buffer, every pass buffer for Common.
  * @example lintGlsl('void main() { float x = pow(uv.x, 2.0); }', []) // unused 'x', pow → uv.x * uv.x
  */
 export function lintGlsl(source: string, sharedSources: readonly string[] = []): GlslDiagnostic[] {
 	return new GlslLinter(source, sharedSources).run();
+}
+
+/** Rewrites a WebGL 1 buffer for WebGL 2, see {@link GlslLinter.upgrade}. */
+export function convertToEs3(source: string): string {
+	return new GlslLinter(source, []).upgrade()
+		.sort((a, b) => b.start - a.start)
+		.reduce((code, { end, start, text }) => code.slice(0, start) + text + code.slice(end), source);
 }
 
 /**
@@ -695,14 +828,15 @@ export function compilerDiagnostic(source: string, sharedSources: readonly strin
 		const precision = unit.tokens.findIndex((token, i) => token.text === 'precision' && unit.isStatementStart(i));
 		const anchor = lastUniform ? unit.tokens[lastUniform.statementEnd].end : precision >= 0 ? unit.tokens[unit.statementEnd(precision)].end : -1;
 		diagnostic.fixes.push({
-			edits: [anchor < 0 ? { end: 0, start: 0, text: `${uniform.signature};\n` } : { end: anchor, start: anchor, text: `\n${uniform.signature};` }],
+			edits: [anchor < 0 ? { end: unit.codeStart, start: unit.codeStart, text: `${uniform.signature};\n` } : { end: anchor, start: anchor, text: `\n${uniform.signature};` }],
 			preferred: true,
 			title: `Declare '${uniform.signature}'`,
 		});
 	}
 
 	const isCall = unit.text(index + 1) === '(';
-	const candidates = new Set<string>(isCall ? Object.keys(BUILTIN_DOCS).filter((name) => BUILTIN_DOCS[name].signature.includes('(') && !BUILTIN_DOCS[name].unavailable) : [...Object.keys(UNIFORM_DOCS), ...Object.keys(BUILTIN_DOCS)]);
+	const builtins = Object.entries(builtinDocs(unit.es3)).filter(([, doc]) => !doc.unavailable && doc.signature.includes('(') === isCall).map(([name]) => name);
+	const candidates = new Set<string>(isCall ? builtins : [...Object.keys(UNIFORM_DOCS), ...builtins]);
 	for (const shared of [unit, ...unit.shared]) {
 		for (const fn of shared.functions) if (isCall) candidates.add(fn.name);
 		for (const name of shared.structs.keys()) if (isCall) candidates.add(name);

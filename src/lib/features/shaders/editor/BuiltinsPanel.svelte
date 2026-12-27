@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { BUILTIN_CATEGORIES, BUILTIN_DOCS, BUILTIN_VARIABLE_DOC_ENTRIES, type GlslDoc } from '#lib/glsl/builtins.js';
+	import { BUILTIN_CATEGORIES, builtinDocs, type GlslDoc } from '#lib/glsl/builtins.js';
 
 	type MarkdownPart = string | { type: 'italic' | 'bold' | 'code'; content: string };
 
@@ -70,9 +70,9 @@
 	}
 
 	function getTypeColor(type: string): string {
-		if (/^[d]?mat[234](x[234])?$|^matN/.test(type)) return 'text-amber-400';
-		if (/^(float|int|bool|uint|double|genType|genBType)$/.test(type)) return 'text-emerald-400';
-		if (/^(image|sampler)/.test(type)) return 'text-rose-400';
+		if (/^mat[234](x[234])?$|^mat[NM]/.test(type)) return 'text-amber-400';
+		if (/^(float|int|bool|uint|gen[IBU]?Type)$/.test(type)) return 'text-emerald-400';
+		if (/^[iu]?sampler/.test(type)) return 'text-rose-400';
 		return 'text-cyan-400';
 	}
 
@@ -86,10 +86,16 @@
 		};
 	}
 
-	/** Fragment-only built-in variables are shown in the panel. */
-	const glBuiltins = BUILTIN_VARIABLE_DOC_ENTRIES.map(([name, doc]) => entryOf(name, doc)).sort((a, b) => a.name.localeCompare(b.name));
-	const categories = BUILTIN_CATEGORIES.map(({ label, names }) => ({ entries: names.map((name) => entryOf(name, BUILTIN_DOCS[name])), label }));
-	const functionCount = categories.reduce((count, category) => count + category.entries.length, 0);
+	/** Variables and functions one GLSL version has. */
+	function catalogOf(es3: boolean) {
+		const available = Object.entries(builtinDocs(es3)).filter(([, doc]) => !doc.unavailable).map(([name, doc]) => entryOf(name, doc));
+		const byName = new Map(available.map((entry) => [entry.name, entry]));
+		const categories = BUILTIN_CATEGORIES.map(({ label, names }) => ({ entries: names.flatMap((name) => byName.get(name) ?? []), label }));
+		return { categories, count: available.length, variables: available.filter(({ name }) => name.startsWith('gl_')).sort((a, b) => a.name.localeCompare(b.name)) };
+	}
+
+	const ES1_CATALOG = catalogOf(false);
+	const ES3_CATALOG = catalogOf(true);
 </script>
 
 <script lang="ts">
@@ -97,6 +103,8 @@
 	import type { UniformDescriptor } from '#features/shaders/editor/uniforms.js';
 
 	interface Props {
+		/** GLSL ES 3.00 (WebGL 2) instead of 1.00. */
+		es3?: boolean;
 		onToggle?: (name: string, type: string) => void;
 		open?: boolean;
 		presentNames?: Set<string>;
@@ -104,16 +112,17 @@
 		values?: Record<string, string>;
 	}
 
-	let { onToggle, open = $bindable(false), presentNames = new Set(), uniforms = [], values = {} }: Props = $props();
+	let { es3 = false, onToggle, open = $bindable(false), presentNames = new Set(), uniforms = [], values = {} }: Props = $props();
 
 	let query = $state('');
 	let expanded = $state<string | null>(null);
 
+	const catalog = $derived(es3 ? ES3_CATALOG : ES1_CATALOG);
 	const needle = $derived(query.trim().toLowerCase());
 	const visibleUniforms = $derived(uniforms.filter((u) => !needle || `${u.name} ${u.description ?? ''}`.toLowerCase().includes(needle)));
-	const visibleVariables = $derived(glBuiltins.filter((entry) => entry.haystack.includes(needle)));
-	const visibleCategories = $derived(categories.map((category) => ({ ...category, entries: category.entries.filter((entry) => entry.haystack.includes(needle)) })).filter((category) => category.entries.length > 0));
-	const total = $derived(uniforms.length + glBuiltins.length + functionCount);
+	const visibleVariables = $derived(catalog.variables.filter((entry) => entry.haystack.includes(needle)));
+	const visibleCategories = $derived(catalog.categories.map((category) => ({ ...category, entries: category.entries.filter((entry) => entry.haystack.includes(needle)) })).filter((category) => category.entries.length > 0));
+	const total = $derived(uniforms.length + catalog.count);
 </script>
 
 {#snippet markdown(text: string)}

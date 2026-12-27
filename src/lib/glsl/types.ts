@@ -5,7 +5,12 @@ export interface GlslTypeDoc {
 	/** Component sets for swizzle generation. Each inner array is one component
 	 *  written as [xyzw-alias, rgba-alias, stpq-alias]. */
 	components?: readonly (readonly [string, string, string])[];
+	/** Missing from WebGL 1 (GLSL ES 1.00). */
+	es3Only?: true;
 }
+
+const INTEGER_SAMPLER = 'Reads whole numbers. Channels and buffers hold colors, so they need the `sampler2D` version.';
+const NO_TEXTURE = 'Shayders only has 2D textures to give, so nothing fills it.';
 
 export const TYPE_DOCS: Record<string, GlslTypeDoc> = {
 	// Scalars
@@ -18,7 +23,8 @@ export const TYPE_DOCS: Record<string, GlslTypeDoc> = {
 		struct: 'int',
 	},
 	uint: {
-		description: '32-bit unsigned integer scalar.',
+		description: 'Unsigned integer scalar, written with a `u`: `5u`. It wraps around instead of overflowing, which makes it the type of choice for random hashes. It only has 16 bits on phones until you write `precision highp int;`.',
+		es3Only: true,
 		struct: 'uint',
 	},
 	bool: {
@@ -67,16 +73,19 @@ export const TYPE_DOCS: Record<string, GlslTypeDoc> = {
 	// Unsigned integer vectors
 	uvec2: {
 		description: '2-component unsigned integer vector.',
+		es3Only: true,
 		struct: 'struct uvec2 {\n  uint x, y;\n}',
 		components: [['x', 'r', 's'], ['y', 'g', 't']],
 	},
 	uvec3: {
 		description: '3-component unsigned integer vector.',
+		es3Only: true,
 		struct: 'struct uvec3 {\n  uint x, y, z;\n}',
 		components: [['x', 'r', 's'], ['y', 'g', 't'], ['z', 'b', 'p']],
 	},
 	uvec4: {
 		description: '4-component unsigned integer vector.',
+		es3Only: true,
 		struct: 'struct uvec4 {\n  uint x, y, z, w;\n}',
 		components: [['x', 'r', 's'], ['y', 'g', 't'], ['z', 'b', 'p'], ['w', 'a', 'q']],
 	},
@@ -111,22 +120,32 @@ export const TYPE_DOCS: Record<string, GlslTypeDoc> = {
 		description: '4×4 column-major floating-point matrix.',
 		struct: 'struct mat4 {\n  vec4 col0, col1, col2, col3;\n  // Access: m[col][row]\n}',
 	},
-	mat2x2: { description: '2 columns × 2 rows matrix.', struct: 'mat2x2' },
-	mat2x3: { description: '2 columns × 3 rows matrix.', struct: 'mat2x3' },
-	mat2x4: { description: '2 columns × 4 rows matrix.', struct: 'mat2x4' },
-	mat3x2: { description: '3 columns × 2 rows matrix.', struct: 'mat3x2' },
-	mat3x3: { description: '3 columns × 3 rows matrix.', struct: 'mat3x3' },
-	mat3x4: { description: '3 columns × 4 rows matrix.', struct: 'mat3x4' },
-	mat4x2: { description: '4 columns × 2 rows matrix.', struct: 'mat4x2' },
-	mat4x3: { description: '4 columns × 3 rows matrix.', struct: 'mat4x3' },
-	mat4x4: { description: '4 columns × 4 rows matrix.', struct: 'mat4x4' },
+	mat2x2: { description: '2 columns × 2 rows matrix.', es3Only: true, struct: 'mat2x2' },
+	mat2x3: { description: '2 columns × 3 rows matrix.', es3Only: true, struct: 'mat2x3' },
+	mat2x4: { description: '2 columns × 4 rows matrix.', es3Only: true, struct: 'mat2x4' },
+	mat3x2: { description: '3 columns × 2 rows matrix.', es3Only: true, struct: 'mat3x2' },
+	mat3x3: { description: '3 columns × 3 rows matrix.', es3Only: true, struct: 'mat3x3' },
+	mat3x4: { description: '3 columns × 4 rows matrix.', es3Only: true, struct: 'mat3x4' },
+	mat4x2: { description: '4 columns × 2 rows matrix.', es3Only: true, struct: 'mat4x2' },
+	mat4x3: { description: '4 columns × 3 rows matrix.', es3Only: true, struct: 'mat4x3' },
+	mat4x4: { description: '4 columns × 4 rows matrix.', es3Only: true, struct: 'mat4x4' },
 
 	// Samplers
 	sampler2D:       { description: 'Handle to a 2D texture unit.', struct: 'sampler2D' },
-	sampler3D:       { description: 'Handle to a 3D texture unit.', struct: 'sampler3D' },
-	samplerCube:     { description: 'Handle to a cube-map texture unit.', struct: 'samplerCube' },
-	sampler2DShadow: { description: 'Handle to a 2D depth/shadow texture.', struct: 'sampler2DShadow' },
-	samplerCubeShadow:{ description: 'Handle to a cube-map shadow texture.', struct: 'samplerCubeShadow' },
+	sampler3D:       { description: `Handle to a 3D texture unit. ${NO_TEXTURE}`, es3Only: true, struct: 'sampler3D' },
+	samplerCube:     { description: `Handle to a cube-map texture unit. ${NO_TEXTURE}`, struct: 'samplerCube' },
+	sampler2DArray:  { description: `Handle to a stack of 2D textures. ${NO_TEXTURE}`, es3Only: true, struct: 'sampler2DArray' },
+	sampler2DShadow: { description: `Handle to a 2D depth/shadow texture. ${NO_TEXTURE}`, es3Only: true, struct: 'sampler2DShadow' },
+	samplerCubeShadow: { description: `Handle to a cube-map shadow texture. ${NO_TEXTURE}`, es3Only: true, struct: 'samplerCubeShadow' },
+	sampler2DArrayShadow: { description: `Handle to a stack of shadow textures. ${NO_TEXTURE}`, es3Only: true, struct: 'sampler2DArrayShadow' },
+	isampler2D:      { description: `Handle to a 2D texture of signed integers. ${INTEGER_SAMPLER}`, es3Only: true, struct: 'isampler2D' },
+	isampler3D:      { description: `Handle to a 3D texture of signed integers. ${NO_TEXTURE}`, es3Only: true, struct: 'isampler3D' },
+	isamplerCube:    { description: `Handle to a cube map of signed integers. ${NO_TEXTURE}`, es3Only: true, struct: 'isamplerCube' },
+	isampler2DArray: { description: `Handle to a stack of 2D textures of signed integers. ${NO_TEXTURE}`, es3Only: true, struct: 'isampler2DArray' },
+	usampler2D:      { description: `Handle to a 2D texture of unsigned integers. ${INTEGER_SAMPLER}`, es3Only: true, struct: 'usampler2D' },
+	usampler3D:      { description: `Handle to a 3D texture of unsigned integers. ${NO_TEXTURE}`, es3Only: true, struct: 'usampler3D' },
+	usamplerCube:    { description: `Handle to a cube map of unsigned integers. ${NO_TEXTURE}`, es3Only: true, struct: 'usamplerCube' },
+	usampler2DArray: { description: `Handle to a stack of 2D textures of unsigned integers. ${NO_TEXTURE}`, es3Only: true, struct: 'usampler2DArray' },
 };
 
 export const GLSL_TYPES = Object.keys(TYPE_DOCS);

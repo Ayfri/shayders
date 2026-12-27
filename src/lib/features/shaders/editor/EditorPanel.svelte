@@ -5,6 +5,7 @@
 	import { convertFromShadertoy, isShadertoyShader } from '#features/shaders/model/shadertoy-converter.js';
 	import GlslEditor from '#features/shaders/editor/GlslEditor.svelte';
 	import BuiltinsPanel from '#features/shaders/editor/BuiltinsPanel.svelte';
+	import { declaresEs3 } from '#lib/glsl/version.js';
 	import ChannelsPanel from '#features/shaders/editor/ChannelsPanel.svelte';
 	import EditorSettingsModal from '#features/shaders/editor/EditorSettingsModal.svelte';
 	import Button from '#components/ui/Button.svelte';
@@ -106,6 +107,8 @@
 	});
 	const hasCommon = $derived(buffers.some((buffer) => buffer.id === 'common'));
 	const canAddBuffer = $derived(canAddUserBuffer(buffers));
+	/** Common shares its GLSL version with every pass. */
+	const es3 = $derived(declaresEs3(value) || buffers.some((buffer) => (activeBufferId === 'common' || buffer.id === 'common') && declaresEs3(buffer.code)));
 	const isShadertoy = $derived(isShadertoyShader(value));
 	const showConvertModal = $derived(isShadertoy && !declinedConversions.has(activeBufferId));
 
@@ -367,7 +370,7 @@
 			<ChannelsPanel {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
 		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {onPreview} {onRun} onBufferFocus={onTabChange} />
-		<BuiltinsPanel {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
+		<BuiltinsPanel {es3} {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
 	</div>
 {/if}
 
@@ -414,7 +417,7 @@
 <EditorSettingsModal open={showSettings} onClose={() => (showSettings = false)} />
 <Modal open={showConvertModal} onClose={() => declinedConversions.add(activeBufferId)} title="Convert from Shadertoy?">
 	<div class="px-5 py-4">
-		<p class="mb-6 text-sm text-foreground">This shader looks like Shadertoy code. Convert it to the WebGL format Shayders runs?</p>
+		<p class="mb-6 text-sm text-foreground">This shader looks like Shadertoy code. Convert it so Shayders can run it, on WebGL 2 like Shadertoy? Your code stays as it is.</p>
 		<div class="flex items-center justify-end gap-2">
 			<Button onclick={() => declinedConversions.add(activeBufferId)} variant="ghost" size="sm" mono>Cancel</Button>
 			<Button onclick={handleConvert} variant="accent" size="sm" mono>Convert</Button>

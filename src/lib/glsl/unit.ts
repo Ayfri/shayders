@@ -1,6 +1,7 @@
 import type { editor } from 'monaco-editor/editor';
-import { BUILTIN_DOCS } from '#lib/glsl/builtins.js';
+import { builtinDocs } from '#lib/glsl/builtins.js';
 import { GLSL_TYPES } from '#lib/glsl/types.js';
+import { declaresEs3 } from '#lib/glsl/version.js';
 
 export type TokenKind = 'ident' | 'int' | 'float' | 'punct' | 'directive';
 
@@ -34,9 +35,10 @@ export interface Declaration {
 	name: string;
 	type: string;
 	kind: 'local' | 'global' | 'uniform' | 'param';
-	/** Storage qualifier (`const`, `uniform`) or parameter direction (`out`, `inout`). */
+	/** Storage qualifier (`const`, `uniform`, `out`) or parameter direction (`out`, `inout`). */
 	qualifier: string | null;
-	isArray: boolean;
+	/** Token index of the array `[`, after the name or the type, -1 when it is not an array. */
+	arrayOpen: number;
 	nameIndex: number;
 	fn: FunctionInfo | null;
 	/** Token index closing the enclosing block, the token count for globals. */
@@ -69,14 +71,18 @@ export interface MacroInfo {
 	nameStart: number;
 }
 
-/** One GLSL ES 1.00 lexical token per match, whitespace is skipped by the global flag. */
+/** One GLSL lexical token per match, whitespace is skipped by the global flag. */
 const TOKEN_RE = /(#(?:[^\n\\]|\\[^])*)|([A-Za-z_]\w*)|((?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?|\d+(?:[eE][+-]?\d+)?[fF]|\d+[eE][+-]?\d+)|(0[xX][\dA-Fa-f]+[uU]?|\d+[uU]?)|(<<=|>>=|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||\^\^|[-+*/%&|^]=|\S)/g;
 const DEFINE_RE = /^#\s*define\s+(\w+)(\([^)]*\))?\s*([\s\S]*)$/;
 const COMMENT_RE = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 
 export const BUILTIN_TYPES = new Set(GLSL_TYPES);
-export const DECLARATION_QUALIFIERS = new Set(['const', 'uniform', 'varying', 'attribute', 'highp', 'mediump', 'lowp', 'invariant']);
-const STORAGE_QUALIFIERS = new Set(['const', 'uniform', 'varying', 'attribute']);
+export const DECLARATION_QUALIFIERS = new Set([
+	'const', 'uniform', 'varying', 'attribute', 'in', 'out', 'layout', 'flat', 'smooth', 'centroid', 'highp', 'mediump', 'lowp', 'invariant',
+]);
+const STORAGE_QUALIFIERS = new Set(['const', 'uniform', 'varying', 'attribute', 'in', 'out']);
+/** Globals fed by the vertex shader. */
+const INPUT_QUALIFIERS = new Set(['varying', 'attribute', 'in']);
 export const PARAM_QUALIFIERS = new Set(['in', 'out', 'inout', 'const', 'highp', 'mediump', 'lowp']);
 export const STATEMENT_KEYWORDS = new Set([
 	'return', 'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue', 'discard', 'struct', 'precision',
@@ -90,6 +96,30 @@ export const BINARY_PRECEDENCE: Readonly<Record<string, number>> = {
 const OPEN_CONTEXT = new Set(['(', '[', ',', ';', '{', '}', '?', ':', 'return', ...ASSIGN_OPS]);
 const CLOSE_CONTEXT = new Set([')', ']', ',', ';', '?', ':']);
 export const SWIZZLE_SETS = ['xyzw', 'rgba', 'stpq'] as const;
+
+const GENERIC_TYPES: Readonly<Record<string, RegExp>> = {
+	bvecN: /^bvec[234]$/,
+	genBType: /^(?:bool|bvec[234])$/,
+	genIType: /^(?:int|ivec[234])$/,
+	genType: /^(?:float|vec[234])$/,
+	genUType: /^(?:uint|uvec[234])$/,
+	ivecN: /^ivec[234]$/,
+	matN: /^mat[234]$/,
+	matNxM: /^mat[234](?:x[234])?$/,
+	uvecN: /^uvec[234]$/,
+	vecN: /^vec[234]$/,
+};
+
+/** Whether a built-in parameter documented as `param` takes a value of `type`: `genType` takes `vec3`, `sampler2D` takes `usampler2D` too. */
+export function acceptsType(param: string, type: string): boolean {
+	return param === type || param === type.replace(/^[iu](?=sampler)/, '') || (GENERIC_TYPES[param]?.test(type) ?? false);
+}
+
+/** @example overloadParamTypes('float modf(float x, out float i)') // ['float', 'float'] */
+export function overloadParamTypes(overload: string): string[] {
+	return overload.slice(overload.indexOf('(') + 1, overload.lastIndexOf(')')).split(',')
+		.map((param) => param.trim().split(/\s+/).find((word) => !PARAM_QUALIFIERS.has(word)) ?? '');
+}
 
 /** Blanks out comments with spaces of the same length, offsets and line numbers stay valid. */
 export function stripComments(source: string): string {
@@ -122,11 +152,13 @@ export class GlslUnit {
 	/** Name indexes, scope resolution runs for every identifier of the lint pass. */
 	private readonly declarationsByName = new Map<string, Declaration[]>();
 	private readonly functionsByName = new Map<string, FunctionInfo[]>();
+	private readonly declaresEs3: boolean;
 	private readonly lineStarts: number[] = [0];
 	private purityCache: Map<string, boolean> | null = null;
 
 	constructor(readonly source: string, readonly shared: readonly GlslUnit[] = []) {
 		this.clean = stripComments(source);
+		this.declaresEs3 = declaresEs3(source);
 		for (let i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) this.lineStarts.push(i + 1);
 		for (const match of this.clean.matchAll(TOKEN_RE)) {
 			const kind: TokenKind = match[1] ? 'directive' : match[2] ? 'ident' : match[3] ? 'float' : match[4] ? 'int' : 'punct';
@@ -156,6 +188,17 @@ export class GlslUnit {
 		this.scan();
 		for (const declaration of this.declarations) this.declarationsByName.set(declaration.name, [...(this.declarationsByName.get(declaration.name) ?? []), declaration]);
 		for (const fn of this.functions) this.functionsByName.set(fn.name, [...(this.functionsByName.get(fn.name) ?? []), fn]);
+	}
+
+	/** GLSL ES 3.00 (WebGL 2). Common shares one scope with the passes, so a `#version 300 es` on either side counts for both. */
+	get es3(): boolean {
+		return this.declaresEs3 || this.shared.some((unit) => unit.declaresEs3);
+	}
+
+	/** Offset of the first line that can hold code, `#version` must stay above everything else. */
+	get codeStart(): number {
+		const first = this.tokens[0];
+		return first && /^#\s*version\b/.test(first.text) ? Math.min(first.end + 1, this.source.length) : 0;
 	}
 
 	text(index: number): string {
@@ -246,6 +289,7 @@ export class GlslUnit {
 			const keyword = this.text(this.match[index - 1] - 1);
 			return keyword === 'if' || keyword === 'while' || keyword === 'for';
 		}
+		if (previous.text === ':') return this.text(index - 2) === 'default' || this.text(index - 3) === 'case';
 		return previous.text === '(' && this.text(index - 2) === 'for';
 	}
 
@@ -401,44 +445,57 @@ export class GlslUnit {
 		return this.match[open];
 	}
 
-	private parseFunction(index: number): FunctionInfo | null {
+	/** Index after the qualifiers starting at `index`, `layout(…)` included. */
+	private skipQualifiers(index: number): number {
 		let i = index;
-		while (DECLARATION_QUALIFIERS.has(this.text(i))) i++;
-		const returnType = this.tokens[i];
-		const name = this.tokens[i + 1];
-		if (returnType?.kind !== 'ident' || name?.kind !== 'ident' || this.text(i + 2) !== '(') return null;
+		while (DECLARATION_QUALIFIERS.has(this.text(i))) i = this.text(i) === 'layout' && this.match[i + 1] > i ? this.match[i + 1] + 1 : i + 1;
+		return i;
+	}
+
+	/** Index after the type at `index`, the array size of `float[3]` included. */
+	private typeEnd(index: number): number {
+		return this.text(index + 1) === '[' && this.match[index + 1] > index ? this.match[index + 1] + 1 : index + 1;
+	}
+
+	private parseFunction(index: number): FunctionInfo | null {
+		const typeIndex = this.skipQualifiers(index);
+		const nameIndex = this.typeEnd(typeIndex);
+		const returnType = this.tokens[typeIndex];
+		const name = this.tokens[nameIndex];
+		if (returnType?.kind !== 'ident' || name?.kind !== 'ident' || this.text(nameIndex + 1) !== '(') return null;
 		if (!this.isType(returnType.text) && returnType.text !== 'void') return null;
-		const close = this.match[i + 2];
+		const close = this.match[nameIndex + 1];
 		if (close < 0 || this.text(close + 1) !== '{' || this.match[close + 1] < 0) return null;
 		const fn: FunctionInfo = {
 			bodyClose: this.match[close + 1],
 			bodyOpen: close + 1,
 			name: name.text,
-			nameIndex: i + 1,
+			nameIndex,
 			params: [],
 			paramsClose: close,
-			paramsOpen: i + 2,
+			paramsOpen: nameIndex + 1,
 			returnType: returnType.text,
 			start: index,
 		};
-		for (const arg of this.callArgs(i + 2)) {
+		for (const arg of this.callArgs(nameIndex + 1)) {
 			let j = arg.start;
 			let qualifier: string | null = null;
 			while (j < arg.end && PARAM_QUALIFIERS.has(this.text(j))) {
 				if (this.text(j) === 'out' || this.text(j) === 'inout') qualifier = this.text(j);
 				j++;
 			}
-			if (j + 1 >= arg.end || this.tokens[j + 1].kind !== 'ident') continue;
+			const paramName = this.typeEnd(j);
+			if (paramName >= arg.end || this.tokens[paramName].kind !== 'ident') continue;
 			fn.params.push({
+				arrayOpen: this.text(j + 1) === '[' ? j + 1 : this.text(paramName + 1) === '[' ? paramName + 1 : -1,
 				declaratorEnd: arg.end,
 				declaratorStart: arg.start,
 				fn,
 				initEnd: -1,
 				initStart: -1,
-				isArray: this.text(j + 2) === '[',
 				kind: 'param',
-				name: this.text(j + 1),
-				nameIndex: j + 1,
+				name: this.text(paramName),
+				nameIndex: paramName,
 				qualifier,
 				scopeEnd: fn.bodyClose,
 				siblings: [],
@@ -452,21 +509,19 @@ export class GlslUnit {
 
 	/** Parses `[qualifiers] type name [= init] (, name [= init])* ;` and returns the index of its `;`, or `index` when it is not a declaration. */
 	private parseDeclaration(index: number, fn: FunctionInfo | null, scopeEnd: number): number {
-		let i = index;
-		let qualifier: string | null = null;
-		while (DECLARATION_QUALIFIERS.has(this.text(i))) {
-			if (STORAGE_QUALIFIERS.has(this.text(i))) qualifier = this.text(i);
-			i++;
-		}
-		const type = this.tokens[i];
-		if (type?.kind !== 'ident' || !this.isType(type.text) || this.tokens[i + 1]?.kind !== 'ident' || this.text(i + 2) === '(') return index;
+		const typeIndex = this.skipQualifiers(index);
+		const qualifier = this.tokens.slice(index, typeIndex).findLast(({ text }) => STORAGE_QUALIFIERS.has(text))?.text ?? null;
+		const type = this.tokens[typeIndex];
+		const firstName = this.typeEnd(typeIndex);
+		if (type?.kind !== 'ident' || !this.isType(type.text) || this.tokens[firstName]?.kind !== 'ident' || this.text(firstName + 1) === '(') return index;
 		const group: Declaration[] = [];
-		let j = i + 1;
+		let j = firstName;
 		while (true) {
 			if (this.tokens[j]?.kind !== 'ident') return index;
 			const declaratorStart = j;
 			let k = j + 1;
 			const isArray = this.text(k) === '[' && this.match[k] > k;
+			const arrayOpen = isArray ? k : firstName > typeIndex + 1 ? typeIndex + 1 : -1;
 			if (isArray) k = this.match[k] + 1;
 			let initStart = -1;
 			let initEnd = -1;
@@ -475,14 +530,14 @@ export class GlslUnit {
 				k = initEnd = this.expressionEnd(k + 1);
 			}
 			const kind = fn ? 'local' : qualifier === 'uniform' ? 'uniform' : 'global';
-			if (qualifier !== 'varying' && qualifier !== 'attribute') {
+			if (qualifier === null || !INPUT_QUALIFIERS.has(qualifier)) {
 				group.push({
+					arrayOpen,
 					declaratorEnd: k,
 					declaratorStart,
 					fn,
 					initEnd,
 					initStart,
-					isArray,
 					kind,
 					name: this.text(j),
 					nameIndex: j,
@@ -529,25 +584,33 @@ export class GlslUnit {
 
 	identifierType(name: string, index: number): string | null {
 		const declaration = this.resolveDeclaration(name, index);
-		if (declaration) return declaration.isArray ? null : declaration.type;
-		const signature = BUILTIN_DOCS[name]?.signature;
+		if (declaration) return declaration.arrayOpen >= 0 ? null : declaration.type;
+		const signature = builtinDocs(this.es3)[name]?.signature;
 		return signature && !signature.includes('(') ? signature.split(/\s+/)[0] : null;
 	}
 
-	callType(name: string): string | null {
+	/** Type returned by the call to `name` whose `(` is at `open`. */
+	callType(name: string, open: number): string | null {
 		if (this.isType(name)) return name;
 		const user = this.findFunctions(name);
 		if (user.length > 0) return user.every(({ fn }) => fn.returnType === user[0].fn.returnType) ? user[0].fn.returnType : null;
-		return BUILTIN_DOCS[name]?.signature.match(/^(\w+)/)?.[1] ?? null;
+		const overloads = builtinDocs(this.es3)[name]?.signature.split('\n') ?? [];
+		const returned = overloads.map((overload) => overload.slice(0, overload.indexOf(' ')));
+		if (new Set(returned).size <= 1) return returned[0] ?? null;
+		const [argument] = this.callArgs(open);
+		const type = argument ? this.expressionType(argument) : null;
+		if (type === null) return null;
+		const found = returned[overloads.findIndex((overload) => acceptsType(overloadParamTypes(overload)[0], type))] ?? null;
+		return found === 'vec4' && /^[iu]sampler/.test(type) ? `${type[0]}vec4` : found;
 	}
 
 	memberType(type: string | null, member: string): string | null {
 		if (!type) return null;
 		const struct = this.findStruct(type);
 		if (struct) return struct.fields.get(member)?.type ?? null;
-		const vector = /^([ib]?)vec([234])$/.exec(type) ?? (type === 'genType' ? ['', '', '4'] : null);
+		const vector = /^([ibu]?)vec([234])$/.exec(type) ?? (type === 'genType' ? ['', '', '4'] : null);
 		if (!vector || member.length > 4 || !SWIZZLE_SETS.some((set) => [...member].every((char) => set.slice(0, Number(vector[2])).includes(char)))) return null;
-		const scalar = vector[1] === 'i' ? 'int' : vector[1] === 'b' ? 'bool' : 'float';
+		const scalar = { b: 'bool', i: 'int', u: 'uint' }[vector[1]] ?? 'float';
 		return member.length === 1 ? scalar : `${vector[1]}vec${member.length}`;
 	}
 
@@ -556,10 +619,10 @@ export class GlslUnit {
 		const token = this.tokens[index];
 		if (!token) return null;
 		if (token.kind === 'float') return 'float';
-		if (token.kind === 'int') return 'int';
+		if (token.kind === 'int') return /[uU]$/.test(token.text) ? 'uint' : 'int';
 		if (token.text === ')') {
 			const callee = this.tokens[this.match[index] - 1];
-			return callee?.kind === 'ident' && !STATEMENT_KEYWORDS.has(callee.text) ? this.callType(callee.text) : null;
+			return callee?.kind === 'ident' && !STATEMENT_KEYWORDS.has(callee.text) ? this.callType(callee.text, this.match[index]) : null;
 		}
 		if (token.kind !== 'ident') return null;
 		if (this.text(index - 1) === '.') return this.memberType(this.typeBefore(index - 2), token.text);
@@ -575,7 +638,7 @@ export class GlslUnit {
 		if (token.kind === 'int') return { end: index + 1, type: /[uU]$/.test(token.text) ? 'uint' : 'int' };
 		if (token.kind !== 'ident') return { end: index, type: null };
 		const isCall = this.text(index + 1) === '(' && this.match[index + 1] > index;
-		let type = isCall ? this.callType(token.text) : this.identifierType(token.text, index);
+		let type = isCall ? this.callType(token.text, index + 1) : this.identifierType(token.text, index);
 		let end = isCall ? this.match[index + 1] + 1 : index + 1;
 		while (this.text(end) === '.' && this.tokens[end + 1]?.kind === 'ident') {
 			type = this.memberType(type, this.text(end + 1));
@@ -654,7 +717,7 @@ export class GlslUnit {
 					pure = declaration?.fn === fn;
 				} else if (token.kind === 'ident' && this.text(i + 1) === '(') {
 					if (this.findFunctions(token.text).length > 0) callees.add(token.text);
-					else if (!this.isType(token.text) && !BUILTIN_DOCS[token.text]) pure = false;
+					else if (!this.isType(token.text) && !builtinDocs(this.es3)[token.text]) pure = false;
 				}
 			}
 			purity.set(fn.name, pure);
@@ -693,7 +756,7 @@ export class GlslUnit {
 			if (ASSIGN_OPS.has(token.text) || token.text === '++' || token.text === '--' || token.text === 'discard') return false;
 			if (token.kind !== 'ident') continue;
 			if (this.isMacro(token.text)) return false;
-			if (this.text(i + 1) === '(' && !this.isType(token.text) && !(BUILTIN_DOCS[token.text] && this.findFunctions(token.text).length === 0) && !this.isPureFunction(token.text)) return false;
+			if (this.text(i + 1) === '(' && !this.isType(token.text) && !(builtinDocs(this.es3)[token.text] && this.findFunctions(token.text).length === 0) && !this.isPureFunction(token.text)) return false;
 		}
 		return true;
 	}

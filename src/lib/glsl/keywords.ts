@@ -1,23 +1,30 @@
-export const GLSL_KEYWORDS: readonly string[] = [
-	'attribute', 'const', 'uniform', 'varying',
-	'break', 'continue', 'do', 'for', 'while', 'switch', 'case', 'default',
+const SHARED_KEYWORDS: readonly string[] = [
+	'const', 'uniform',
+	'break', 'continue', 'do', 'for', 'while',
 	'if', 'else', 'in', 'out', 'inout',
 	'true', 'false',
 	'lowp', 'mediump', 'highp', 'precision', 'invariant',
 	'discard', 'return', 'struct',
-	'layout', 'flat', 'smooth', 'centroid',
 ];
+const ES1_KEYWORDS = [...SHARED_KEYWORDS, 'attribute', 'varying'];
+const ES3_KEYWORDS = [...SHARED_KEYWORDS, 'switch', 'case', 'default', 'layout', 'flat', 'smooth', 'centroid'];
+
+/** Keywords completion offers in GLSL ES 3.00 (WebGL 2) or 1.00 (WebGL 1). */
+export function glslKeywords(es3: boolean): readonly string[] {
+	return es3 ? ES3_KEYWORDS : ES1_KEYWORDS;
+}
 
 export const GLSL_PREPROCESSOR: readonly string[] = [
+	'#version 300 es',
 	'#define', '#undef',
 	'#if', '#ifdef', '#ifndef', '#else', '#elif', '#endif',
-	'#version', '#extension', '#pragma', '#line', '#error',
+	'#extension', '#pragma', '#line', '#error',
 ];
 
-const ES3_KEYWORD = 'Only exists in WebGL 2 shaders, WebGL 1 rejects it.';
+const ES3_KEYWORD = 'Only exists in WebGL 2 shaders, WebGL 1 rejects it. Start the shader with `#version 300 es` to use it.';
 
-/** Hover docs for keywords, written for WebGL 1 fragment shaders (the precision ranges are the GLSL ES 1.00 minimums, section 4.5.2). */
-export const KEYWORD_DOCS: Readonly<Record<string, string>> = {
+/** Hover docs for keywords in WebGL 1 fragment shaders (the precision ranges are the GLSL ES 1.00 minimums, section 4.5.2). */
+const KEYWORD_DOCS: Readonly<Record<string, string>> = {
 	attribute: 'Per-vertex input, vertex shaders only.',
 	break: 'Leaves the innermost loop.',
 	case: ES3_KEYWORD,
@@ -51,7 +58,33 @@ export const KEYWORD_DOCS: Readonly<Record<string, string>> = {
 	while: 'WebGL 1 only accepts `for` loops, write `for (int i = 0; i < MAX; i++) { if (!condition) break; … }` instead.',
 };
 
-export const PREPROCESSOR_DOCS: Readonly<Record<string, string>> = {
+const SHADER_INPUT = 'Per-vertex value blended across the triangle, Shayders\' vertex shader sends none.';
+
+/** Keywords GLSL ES 3.00 adds, drops or relaxes. */
+const ES3_KEYWORD_DOCS: Readonly<Record<string, string>> = {
+	attribute: 'WebGL 2 shaders write `in` instead, in vertex shaders only.',
+	case: 'One branch of a `switch`. Without a `break`, the next branch runs too.',
+	centroid: 'Keeps a value sent by the vertex shader inside the triangle on its edges. Shayders\' vertex shader sends none.',
+	default: 'Branch of a `switch` that runs when no `case` matches.',
+	do: 'Runs the block, then again as long as the condition is true: `do { … } while (condition);`.',
+	flat: 'Value sent by the vertex shader without blending it across the triangle. Shayders\' vertex shader sends none.',
+	for: 'Loop with any start, condition and step. A loop that never ends freezes the page, so keep a fixed maximum.',
+	in: `On a parameter it is the default: the function gets a copy of the value. On a global: ${SHADER_INPUT[0].toLowerCase()}${SHADER_INPUT.slice(1)}`,
+	layout: 'Sets where an output goes: `layout(location = 0) out vec4 outColor;`. A single output doesn\'t need it.',
+	out: 'On a global, the color this shader writes: `out vec4 outColor;`, which replaces `gl_FragColor`. On a parameter, the function writes it and the value is copied back to the caller.',
+	precision: 'Sets the default precision of a type: `precision highp float;`. Fragment shaders need this line before using any float. Integers are `mediump` until you write `precision highp int;`, which bit operations need on phones.',
+	smooth: 'Blends a value sent by the vertex shader across the triangle, already the default. Shayders\' vertex shader sends none.',
+	switch: 'Picks a branch from an integer: `switch (mode) { case 0: …; break; default: …; }`.',
+	varying: 'WebGL 2 shaders write `in` instead.',
+	while: 'Loops as long as the condition is true. A loop that never ends freezes the page, so keep a fixed maximum.',
+};
+
+/** Hover text of a keyword, undefined for any other word. */
+export function keywordDoc(name: string, es3: boolean): string | undefined {
+	return (es3 ? ES3_KEYWORD_DOCS[name] : undefined) ?? KEYWORD_DOCS[name];
+}
+
+const PREPROCESSOR_DOCS: Readonly<Record<string, string>> = {
 	define: 'Defines a macro, object-like (`#define PI 3.14159`) or function-like (`#define SAT(x) clamp(x, 0.0, 1.0)`).',
 	elif: 'Else-if branch of a conditional block.',
 	else: 'Else branch of a conditional block.',
@@ -64,14 +97,24 @@ export const PREPROCESSOR_DOCS: Readonly<Record<string, string>> = {
 	line: 'Changes the line number reported in compiler errors.',
 	pragma: 'Compiler hint such as `#pragma optimize(off)`, unknown ones are ignored.',
 	undef: 'Removes a macro definition.',
-	version: 'WebGL 1 only accepts `#version 100`, and only on the very first line, which the Common buffer takes when it has code.',
+	version: '`#version 300 es` runs this buffer on WebGL 2: integers and bit operations, `texelFetch`, `while` and `switch`, arrays with initial values. In the Common buffer it switches every pass. Without it the shader runs on WebGL 1.',
 };
 
-/** Macros every GLSL ES 1.00 compiler defines. */
+const ES3_PREPROCESSOR_DOCS: Readonly<Record<string, string>> = {
+	extension: 'Turns on an extension when the GPU supports it. The WebGL 1 ones (`GL_OES_standard_derivatives`, `GL_EXT_shader_texture_lod`, `GL_EXT_frag_depth`) are built into WebGL 2 and don\'t need this line.',
+	if: 'Compiles the block when the constant expression is non-zero: `#if __VERSION__ == 300`.',
+};
+
+/** Hover text of the directive `#name`. */
+export function preprocessorDoc(name: string, es3: boolean): string | undefined {
+	return (es3 ? ES3_PREPROCESSOR_DOCS[name] : undefined) ?? PREPROCESSOR_DOCS[name];
+}
+
+/** Macros every GLSL ES compiler defines. */
 export const PREDEFINED_MACRO_DOCS: Readonly<Record<string, string>> = {
 	__FILE__: 'Source string number, always 0 in WebGL.',
 	__LINE__: 'Current line number.',
-	__VERSION__: 'GLSL version, `100` in WebGL 1.',
+	__VERSION__: 'GLSL version, `100` in WebGL 1 and `300` in WebGL 2.',
 	GL_ES: 'Defined to 1 in every GLSL ES shader.',
 	GL_FRAGMENT_PRECISION_HIGH: 'Defined to 1 when fragment shaders support `highp`.',
 };

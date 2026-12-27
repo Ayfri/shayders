@@ -79,7 +79,7 @@ export function applyErrors(monaco: typeof Monaco, targets: CompileTarget[], com
 }
 
 /**
- * Lints the model (unused symbols, no-op statements, GLSL ES 1.00 pitfalls, simplifications) and applies the markers, unused ones tagged
+ * Lints the model (unused symbols, no-op statements, pitfalls of the GLSL version, simplifications) and applies the markers, unused ones tagged
  * `Unnecessary` so Monaco fades them like unused imports in TypeScript.
  */
 export function applyLint(monaco: typeof Monaco, model: Monaco.editor.ITextModel, sharedSources: string[]): void {

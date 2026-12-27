@@ -3,8 +3,10 @@ import type { GlslDiagnostic, GlslTextEdit } from '#lib/glsl/lint.js';
 import { getDiagnostics } from '#lib/glsl/markers.js';
 
 const FIX_ALL_TITLES: Readonly<Record<string, string>> = {
+	'es1-name': 'Change every name WebGL 2 dropped',
 	'float-suffix': `Remove every 'f' suffix`,
 	'int-to-float': 'Turn every int literal used as a float into a float literal',
+	'int-to-uint': 'Turn every int literal used as a uint into a uint literal',
 	'no-effect': 'Apply the first fix to every statement without effect',
 	'redundant-arithmetic': 'Remove every no-op operation',
 	'unused-function': 'Remove all unused functions',

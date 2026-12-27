@@ -1,12 +1,12 @@
 import type * as Monaco from 'monaco-editor/editor';
-import { BUILTIN_DOCS, type GlslDoc, UNIFORM_DOCS } from '#lib/glsl/builtins.js';
+import { builtinDocs, type GlslDoc, UNIFORM_DOCS } from '#lib/glsl/builtins.js';
 import { TYPE_DOCS, GLSL_TYPES, getSwizzles } from '#lib/glsl/types.js';
-import { GLSL_KEYWORDS, GLSL_PREPROCESSOR, KEYWORD_DOCS, PREDEFINED_MACRO_DOCS, PREPROCESSOR_DOCS } from '#lib/glsl/keywords.js';
+import { GLSL_PREPROCESSOR, glslKeywords, keywordDoc, PREDEFINED_MACRO_DOCS, preprocessorDoc } from '#lib/glsl/keywords.js';
 import { analyzeModel, findLocal, type GlslDocument, type GlslFunction, type GlslVariable, resolveScopedType, resolveType } from '#lib/glsl/analyze.js';
 import { registerCodeActions } from '#lib/glsl/code-actions.js';
 import { type ColorPreviewListener, registerColorProvider } from '#lib/glsl/color-provider.js';
 import { registerSemanticTokens } from '#lib/glsl/semantic-tokens.js';
-import { GlslUnit, modelUnit } from '#lib/glsl/unit.js';
+import { acceptsType, GlslUnit, modelUnit } from '#lib/glsl/unit.js';
 
 const DISPOSABLES_KEY = '__glslProviderDisposables';
 const ACTIVE_EDITOR_KEY = '__glslActiveEditor';
@@ -27,6 +27,14 @@ export function registerGlslProviders(monaco: typeof Monaco, onColorPreview?: Co
 		registerColorProvider(monaco, onColorPreview),
 		registerCodeActions(monaco),
 	];
+}
+
+/** GLSL ES 3.00 (WebGL 2) or 1.00 (WebGL 1). Common compiles inside every pass, so a `#version 300 es` on either side counts for both. */
+function isEs3Model(monaco: typeof Monaco, model: Monaco.editor.ITextModel): boolean {
+	const isCommon = (candidate: Monaco.editor.ITextModel) => candidate.uri.path === '/common';
+	return monaco.editor.getModels().some((other) => (
+		(other === model || (other.getLanguageId() === 'glsl' && (isCommon(model) || isCommon(other)))) && modelUnit(other).es3
+	));
 }
 
 // Keywords that look like function calls but are not
@@ -107,6 +115,7 @@ function getCallArgTypes(
 	fnName: string,
 	argIndex: number,
 	docInfo: GlslDocument,
+	es3: boolean,
 ): Set<string> | null {
 	// Vector constructors: accept the scalar component type and shorter same-family vectors
 	const vecMatch = fnName.match(/^([biu]?vec)(\d)$/);
@@ -141,7 +150,7 @@ function getCallArgTypes(
 		return new Set([fn.params[argIndex].type]);
 	}
 	// Built-in function: collect parameter types from all overloads
-	const builtin = BUILTIN_DOCS[fnName];
+	const builtin = builtinDocs(es3)[fnName];
 	if (builtin) {
 		const types = new Set<string>();
 		for (const sig of builtin.signature.split('\n')) {
@@ -160,7 +169,7 @@ function getCallArgTypes(
 
 // Check whether a concrete candidate type satisfies a set of expected types
 function isTypeAcceptable(candidateType: string, expected: Set<string>): boolean {
-	if (expected.has(candidateType)) return true;
+	if (expected.has(candidateType) || [...expected].some((type) => acceptsType(type, candidateType))) return true;
 	// If the candidate is itself an abstract alias (e.g. genType return type of sin)
 	const candidateFamily = GENTYPE_FAMILY[candidateType] ?? getScalarFamily(candidateType);
 	if (candidateFamily === null) return false; // sampler/void → exact match only
@@ -178,7 +187,7 @@ function builtinReturnType(signature: string): string | null {
 	return m ? m[1] : null;
 }
 
-// Extract parameter names from the first overload of a BUILTIN_DOCS signature string
+// Extract parameter names from the first overload of a builtin signature string
 function extractParamNames(signature: string): string[] {
 	const inner = signature.slice(signature.indexOf('(') + 1, signature.lastIndexOf(')'));
 	if (!inner.trim()) return [];
@@ -390,14 +399,11 @@ function inferExpressionType(
 }
 
 function resolveBuiltinOverload(
-	name: string,
 	args: string[],
+	builtin: GlslDoc,
 	doc: GlslDocument,
 	lineNumber: number,
 ): { overload: BuiltinOverload; inferredTypes: (string | null)[] } | null {
-	const builtin = BUILTIN_DOCS[name];
-	if (!builtin) return null;
-
 	const overloads = parseBuiltinOverloads(builtin.signature);
 	if (overloads.length === 0) return null;
 
@@ -623,7 +629,7 @@ function resolveMemberChain(
 	const [root, ...members] = expression.replace(/\s*\[[^\]]*\]/g, '').split('.').map((part) => part.trim());
 	let type = resolveScopedType(analyzeModel(model), root, lineNumber)
 		?? findWorkspaceSymbol(monaco, root, model, lineNumber)?.type
-		?? BUILTIN_DOCS[root]?.signature.match(/^(\w+)/)?.[1]
+		?? builtinDocs(isEs3Model(monaco, model))[root]?.signature.match(/^(\w+)/)?.[1]
 		?? null;
 	const structs = getWorkspaceDocs(monaco).flatMap((entry) => entry.doc.structs);
 	for (const member of members) {
@@ -698,9 +704,10 @@ function registerCompletion(monaco: typeof Monaco): Monaco.IDisposable {
 				};
 				return {
 					suggestions: GLSL_PREPROCESSOR.map((pp) => ({
-						label:      pp,
-						kind:       CIK.Keyword,
-						insertText: pp.slice(1),
+						label:         pp,
+						kind:          CIK.Keyword,
+						insertText:    pp,
+						documentation: { value: preprocessorDoc(pp.match(/\w+/)![0], isEs3Model(monaco, model)) ?? '' },
 						range,
 					})),
 				};
@@ -754,8 +761,9 @@ function registerCompletion(monaco: typeof Monaco): Monaco.IDisposable {
 			// Detect if cursor is inside a function/constructor call argument
 			const callCtx     = inferCallContext(lineText, position.column - 1);
 			const docInfo     = analyzeModel(model);
+			const es3         = isEs3Model(monaco, model);
 			const expectedTypes = callCtx
-				? getCallArgTypes(callCtx.fnName, callCtx.argIndex, docInfo)
+				? getCallArgTypes(callCtx.fnName, callCtx.argIndex, docInfo, es3)
 				: null;
 			const inCallCtx = expectedTypes !== null;
 
@@ -768,16 +776,19 @@ function registerCompletion(monaco: typeof Monaco): Monaco.IDisposable {
 					insertText:    t,
 					detail:        td?.description ?? '',
 					documentation: td?.struct ? { value: `\`\`\`glsl\n${td.struct}\n\`\`\`` } : undefined,
+					/** Struck through and sorted last like the built-ins the GLSL version doesn't have. */
+					tags:          td.es3Only && !es3 ? [monaco.languages.CompletionItemTag.Deprecated] : undefined,
+					sortText:      td.es3Only && !es3 ? `9${t}` : undefined,
 					range,
 				});
 			}
 
-			for (const kw of GLSL_KEYWORDS) {
-				suggestions.push({ label: kw, kind: CIK.Keyword, insertText: kw, range });
+			for (const kw of glslKeywords(es3)) {
+				suggestions.push({ label: kw, kind: CIK.Keyword, insertText: kw, documentation: { value: keywordDoc(kw, es3) ?? '' }, range });
 			}
 
 			// Builtins: filter by return type (or variable type for gl_* vars) when in a call context
-			for (const [name, doc] of Object.entries(BUILTIN_DOCS)) {
+			for (const [name, doc] of Object.entries(builtinDocs(es3))) {
 				const isVar = name.startsWith('gl_');
 				const retType = builtinReturnType(doc.signature);
 				if (inCallCtx) {
@@ -842,9 +853,6 @@ function registerCompletion(monaco: typeof Monaco): Monaco.IDisposable {
 /** Markdown sections of a hover, Monaco draws a separator between them. */
 type HoverSections = string[];
 
-/** Types GLSL ES 1.00 (WebGL 1) doesn't have. */
-const ES3_ONLY_TYPE_RE = /^(?:uint|uvec[234]|mat[234]x[234]|sampler3D|sampler2DShadow|samplerCubeShadow)$/;
-
 /** Buffer names shown in hovers for symbols from another buffer, filled by the editor. */
 export const modelLabels = new WeakMap<Monaco.editor.ITextModel, string>();
 
@@ -871,20 +879,21 @@ function hoverBody(...parts: (string | null | undefined | false)[]): string {
 
 /** Replaces the generic types of a builtin overload with the ones the call arguments resolved to: `mix(a, b, 0.5)` with `vec3` arguments shows `vec3 mix(vec3 x, vec3 y, float a)`. */
 function concreteOverload(overload: BuiltinOverload, inferred: (string | null)[]): string | null {
-	const generic = overload.params.findIndex((param, index) => /\b(?:gen[IB]?Type|[ib]?vecN|matN)\b/.test(param.type) && inferred[index] && /^(?:float|int|bool|[ib]?vec[234]|mat[234])$/.test(inferred[index]!));
+	const generic = overload.params.findIndex((param, index) => /\b(?:gen[IBU]?Type|[ibu]?vecN|matN)\b/.test(param.type) && inferred[index] && /^(?:float|u?int|bool|[ibu]?vec[234]|mat[234])$/.test(inferred[index]!));
 	if (generic < 0) return null;
 	const size = Number(/\d/.exec(inferred[generic]!)?.[0] ?? 1);
 	const concrete = (type: string) => expandAbstractType(type, size, size, size);
 	return `${concrete(overload.returnType)} ${overload.functionName}(${overload.params.map((param) => `${concrete(param.type)} ${param.name}`).join(', ')})`;
 }
 
-function builtinHover(model: Monaco.editor.ITextModel, position: Monaco.Position, name: string, builtin: GlslDoc, lineText: string, wordEndColumn: number): HoverSections {
+function builtinHover(model: Monaco.editor.ITextModel, position: Monaco.Position, builtin: GlslDoc, lineText: string, wordEndColumn: number): HoverSections {
 	const overloads = parseBuiltinOverloads(builtin.signature);
-	if (overloads.length === 0) return [formatGlslCodeBlock([`${builtin.signature};`]), hoverBody(builtin.description, builtin.details), ...(builtin.examples ? ['**Examples**', formatGlslCodeBlock(builtin.examples)] : [])];
+	const unavailable = builtin.unavailable && `⚠️ **Not available in this shader.** ${builtin.unavailable}`;
+	if (overloads.length === 0) return [formatGlslCodeBlock([`${builtin.signature};`]), hoverBody(unavailable, builtin.description, builtin.details), ...(builtin.examples ? ['**Examples**', formatGlslCodeBlock(builtin.examples)] : [])];
 
 	const activeCursor = getActiveCursorPositionForModel(model, position);
 	const callInfo = extractCallInfoAtFunctionName(lineText, wordEndColumn, activeCursor.lineNumber === position.lineNumber ? activeCursor.column : null);
-	const resolution = callInfo ? resolveBuiltinOverload(name, callInfo.args, analyzeModel(model), position.lineNumber) : null;
+	const resolution = callInfo ? resolveBuiltinOverload(callInfo.args, builtin, analyzeModel(model), position.lineNumber) : null;
 	const selected = resolution?.overload ?? overloads[0];
 	const concrete = resolution ? concreteOverload(selected, resolution.inferredTypes) : null;
 
@@ -896,7 +905,7 @@ function builtinHover(model: Monaco.editor.ITextModel, position: Monaco.Position
 	return [
 		formatGlslCodeBlock(signatures.map((signature) => (signature === marked ? `→ ${signature}` : signature))),
 		...[
-			builtin.unavailable && `⚠️ **Not available in WebGL 1.** ${builtin.unavailable}`,
+			unavailable,
 			builtin.extension && `🧩 Needs \`#extension ${builtin.extension} : enable\` at the top of the shader.`,
 			formatBuiltinParameterDocs(builtin, selected, callInfo?.activeArgIndex ?? null),
 			builtin.returns && `**Returns**  \n${builtin.returns}`,
@@ -907,7 +916,7 @@ function builtinHover(model: Monaco.editor.ITextModel, position: Monaco.Position
 }
 
 function expandBuiltinOverload(overload: BuiltinOverload): string[] {
-	const generic = /\bgen[IB]?Type\b/.test(overload.raw);
+	const generic = /\bgen[IBU]?Type\b/.test(overload.raw);
 	const hasN = /\b(?:[iub]?vecN|matN|matNxM|matMxN)\b/.test(overload.raw);
 	const hasM = /\b(?:vecM|matNxM|matMxN)\b/.test(overload.raw);
 	const variants = new Set<string>();
@@ -934,8 +943,8 @@ function formatBuiltinParameterDocs(builtin: GlslDoc, overload: BuiltinOverload,
 
 /** Number of components and scalar family of a constructor argument type, `vec3` → 3. */
 function componentCount(type: string): number | null {
-	if (/^(?:float|int|bool)$/.test(type)) return 1;
-	const size = /^[ib]?vec([234])$/.exec(type)?.[1];
+	if (/^(?:float|u?int|bool)$/.test(type)) return 1;
+	const size = /^[ibu]?vec([234])$/.exec(type)?.[1];
 	return size ? Number(size) : null;
 }
 
@@ -975,7 +984,7 @@ function typeHover(monaco: typeof Monaco, model: Monaco.editor.ITextModel, posit
 	return [
 		formatGlslCodeBlock([typeDoc.struct]),
 		hoverBody(
-			ES3_ONLY_TYPE_RE.test(name) && '⚠️ **Not available here.** GLSL ES 3.00 only, WebGL 1 (GLSL ES 1.00) doesn\'t have this type.',
+			typeDoc.es3Only && !isEs3Model(monaco, model) && '⚠️ **Not available in this shader.** Only exists in WebGL 2 shaders, the ones that start with `#version 300 es`.',
 			typeDoc.description,
 			swizzleSets && `Components ${swizzleSets}, swizzles mix them freely within one set: \`v.zyx\`, \`v.rrr\`.`,
 		),
@@ -1019,8 +1028,10 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 			const name = word.word;
 			const lineText = model.getLineContent(position.lineNumber);
 			const before = lineText.slice(0, word.startColumn - 1);
+			const es3 = isEs3Model(monaco, model);
 			const sections = ((): HoverSections | null => {
-				if (/#\s*$/.test(before) && PREPROCESSOR_DOCS[name]) return [formatGlslCodeBlock([`#${name}`]), PREPROCESSOR_DOCS[name]];
+				const directive = /#\s*$/.test(before) ? preprocessorDoc(name, es3) : undefined;
+				if (directive) return [formatGlslCodeBlock([`#${name}`]), directive];
 				if (/\.\s*$/.test(before)) return memberHover(monaco, model, position, name, lineText, word.startColumn);
 
 				const doc = analyzeModel(model);
@@ -1030,8 +1041,8 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 					return variableHover(`${isParam ? 'Parameter of' : 'Local variable in'} ${local.fn.name}()`, local.variable, model, model);
 				}
 
-				const builtin = BUILTIN_DOCS[name];
-				if (builtin) return builtinHover(model, position, name, builtin, lineText, word.endColumn);
+				const builtin = builtinDocs(es3)[name];
+				if (builtin) return builtinHover(model, position, builtin, lineText, word.endColumn);
 				if (TYPE_DOCS[name]) return typeHover(monaco, model, position, name, word.startColumn);
 
 				const docs = getWorkspaceDocs(monaco);
@@ -1054,7 +1065,7 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 						return [formatGlslCodeBlock([`struct ${struct.name} {`, ...fields, '};']), hoverBody(struct.comment, `Its name is also its constructor: \`${struct.name}(${struct.fields.map((field) => field.type).join(', ')})\`.`, locationLine('Struct', model, target, struct))];
 					}
 					const variable = entryDoc.variables.find((candidate) => candidate.name === name);
-					if (variable) return variableHover(variable.qualifier === 'uniform' ? 'Uniform' : variable.qualifier === 'const' ? 'Constant' : 'Global variable', variable, model, target);
+					if (variable) return variableHover(variable.qualifier === 'uniform' ? 'Uniform' : variable.qualifier === 'const' ? 'Constant' : variable.qualifier === 'out' ? 'Output' : 'Global variable', variable, model, target);
 					const define = entryDoc.defines.find((candidate) => candidate.name === name);
 					if (define) {
 						const params = define.params ? `(${define.params.join(', ')})` : '';
@@ -1064,7 +1075,8 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 
 				const uniform = UNIFORM_DOCS[name];
 				if (uniform) return [formatGlslCodeBlock([`${uniform.signature};`]), hoverBody(uniform.description, `⚠️ Not declared in this buffer, add \`${uniform.signature};\` to read it.`)];
-				if (KEYWORD_DOCS[name]) return [formatGlslCodeBlock([name]), KEYWORD_DOCS[name]];
+				const keyword = keywordDoc(name, es3);
+				if (keyword) return [formatGlslCodeBlock([name]), keyword];
 				if (PREDEFINED_MACRO_DOCS[name]) return [formatGlslCodeBlock([`#define ${name}`]), hoverBody(PREDEFINED_MACRO_DOCS[name], '*Predefined macro*')];
 				return null;
 			})();
@@ -1126,7 +1138,7 @@ function registerSignatureHelp(monaco: typeof Monaco): Monaco.IDisposable {
 			if (!wordBefore) return null;
 
 			let sigSource: { signature: string; description: string } | null =
-				BUILTIN_DOCS[wordBefore.word] ?? null;
+				builtinDocs(isEs3Model(monaco, model))[wordBefore.word] ?? null;
 
 			if (!sigSource) {
 				const doc = analyzeModel(model);
@@ -1161,11 +1173,8 @@ function registerSignatureHelp(monaco: typeof Monaco): Monaco.IDisposable {
 			return {
 				value: {
 					signatures,
-					activeSignature: 0,
-					activeParameter: Math.min(
-						commaCount,
-						(signatures[0]?.parameters.length ?? 1) - 1,
-					),
+					activeSignature: Math.max(0, signatures.findIndex((candidate) => candidate.parameters.length > commaCount)),
+					activeParameter: commaCount,
 				},
 				dispose: () => {},
 			};
@@ -1226,7 +1235,7 @@ function registerInlayHints(monaco: typeof Monaco): Monaco.IDisposable {
 			// Build function → param names map (non-constructor builtins + user functions)
 			const fnParams = new Map<string, string[]>();
 
-			for (const [name, info] of Object.entries(BUILTIN_DOCS)) {
+			for (const [name, info] of Object.entries(builtinDocs(isEs3Model(monaco, model)))) {
 				const names = extractParamNames(info.signature.split('\n')[0]);
 				if (names.length > 0) fnParams.set(name, names);
 			}

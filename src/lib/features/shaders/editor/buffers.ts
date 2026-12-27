@@ -1,6 +1,8 @@
 import { defaultBufferShader, defaultCommonCode, defaultImageShader } from '#features/shaders/model/default-shaders.js';
 import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 import { createEmptyChannels, type ChannelEntry, type ShaderBuffer } from '#features/shaders/model/shader-content.js';
+import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
+import { convertToEs3 } from '#lib/glsl/lint.js';
 import { addUniformLine, removeBufferUniform, removeUniformLine } from './uniforms';
 
 export const DEFAULT_IMAGE_BUFFER = {
@@ -37,7 +39,7 @@ export function addUserBuffer(buffers: ShaderBuffer[]): { activeBufferId: string
 					? buffer
 					: { ...buffer, code: addUniformLine(buffer.code, newUniformName, 'sampler2D') }
 			)),
-			{ code: defaultBufferShader, id: nextId, label: `Buffer ${nextIndex}` },
+			{ code: needsWebGL2(buffers) ? convertToEs3(defaultBufferShader) : defaultBufferShader, id: nextId, label: `Buffer ${nextIndex}` },
 		],
 	};
 }

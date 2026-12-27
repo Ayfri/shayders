@@ -71,10 +71,10 @@ function documentOf(unit: GlslUnit): GlslDocument {
 		const initializer = declaration.initStart >= 0 && declaration.initEnd > declaration.initStart
 			? unit.slice(declaration.initStart, declaration.initEnd).replace(/\s+/g, ' ')
 			: undefined;
-		const arrayOpen = declaration.nameIndex + 1;
+		const { arrayOpen } = declaration;
 		return {
 			...symbolAt(declaration.name, declaration.nameIndex, isParam ? declaration.nameIndex : declaration.statementStart, isParam ? declaration.nameIndex : declaration.statementEnd),
-			arraySize: declaration.isArray ? unit.slice(arrayOpen + 1, unit.match[arrayOpen]) : undefined,
+			arraySize: arrayOpen < 0 ? undefined : unit.source.slice(unit.tokens[arrayOpen].end, unit.tokens[unit.match[arrayOpen]].start).trim(),
 			initializer: initializer && initializer.length > MAX_INITIALIZER_LENGTH ? `${initializer.slice(0, MAX_INITIALIZER_LENGTH - 1)}…` : initializer,
 			qualifier: (isParam ? declaration.qualifier ?? 'in' : declaration.qualifier ?? undefined) as GlslQualifier | undefined,
 			scopeEndLine: lineOfToken(declaration.scopeEnd),

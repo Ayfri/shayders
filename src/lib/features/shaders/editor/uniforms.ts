@@ -39,6 +39,7 @@ export function addUniformLine(code: string, name: string, type: string): string
 
 	if (lastUniform >= 0) insertAt = lastUniform + 1;
 	else if (lastPrecision >= 0) insertAt = lastPrecision + 1;
+	else if (/^\s*#\s*version\b/.test(lines[0])) insertAt = 1;
 
 	lines.splice(insertAt, 0, line);
 	return lines.join('\n');
@@ -55,7 +56,7 @@ export function buildUniformCatalog(buffers: ShaderBuffer[], code: string): Unif
 		if (!name) return;
 
 		catalog.push({
-			description: `Image drawn by "${buffer.label}", read it with \`texture2D(${name}, gl_FragCoord.xy / uResolution)\`.`,
+			description: `Image drawn by "${buffer.label}", read it at \`gl_FragCoord.xy / uResolution\`.`,
 			name,
 			type: 'sampler2D',
 		});
