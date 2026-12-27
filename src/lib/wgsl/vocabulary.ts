@@ -56,7 +56,8 @@ export const TYPE_DOCS: Readonly<Record<string, string>> = {
 	...VECTOR_AND_MATRIX_DOCS,
 	array: 'List of values of one type: `array<vec3f, 4>`.',
 	atomic: 'Integer several invocations can change at the same time, only through the `atomic…` functions: `atomic<u32>`.',
-	buffer: 'Untyped memory read through `bufferView`. Needs `requires buffer_view;`.',
+	binding_array: 'Several textures or samplers in one binding. Shayders never binds any.',
+	buffer: 'Untyped memory read through `bufferView`.',
 	ptr: 'Pointer to a variable, lets a function change it: `fn add(p: ptr<function, f32>) { *p += 1; }`.',
 	sampler: 'How a texture is filtered and repeated.',
 	sampler_comparison: 'Sampler that compares depth values.',
@@ -100,36 +101,103 @@ export const ATTRIBUTE_DOCS: Readonly<Record<string, string>> = {
 	workgroup_size: 'Block of pixels handled together by a compute buffer: `@workgroup_size(8, 8)`. Shayders divides the canvas by it, so it must use plain numbers.',
 };
 
+export interface BuiltinValueDoc {
+	description: string;
+	/** Name of the `enable` directive the value needs. */
+	enable?: string;
+	type: string;
+}
+
 /** Type and meaning of every `@builtin(…)` value. */
-export const BUILTIN_VALUE_DOCS: Readonly<Record<string, { description: string; type: string }>> = {
-	clip_distances: { description: 'Vertex output, distances to custom clip planes. Needs `enable clip_distances;`.', type: 'array<f32, N>' },
+export const BUILTIN_VALUE_DOCS: Readonly<Record<string, BuiltinValueDoc>> = {
+	clip_distances: { description: 'Vertex output, distances to custom clip planes.', enable: 'clip_distances', type: 'array<f32, N>' },
 	frag_depth: { description: 'Fragment output, depth of the pixel.', type: 'f32' },
 	front_facing: { description: 'Fragment input, true on the front side of a triangle.', type: 'bool' },
 	global_invocation_id: { description: 'Compute input, `.xy` is the pixel this invocation handles.', type: 'vec3u' },
-	global_invocation_index: { description: 'Compute input, `global_invocation_id` as one number. Needs `requires linear_indexing;`.', type: 'u32' },
+	global_invocation_index: { description: 'Compute input, `global_invocation_id` as one number.', type: 'u32' },
 	instance_index: { description: 'Vertex input, number of the instance.', type: 'u32' },
 	local_invocation_id: { description: 'Compute input, position inside the workgroup.', type: 'vec3u' },
 	local_invocation_index: { description: 'Compute input, position inside the workgroup as one number.', type: 'u32' },
-	num_subgroups: { description: 'Compute input, number of subgroups in the workgroup. Needs `enable subgroups;`.', type: 'u32' },
+	num_subgroups: { description: 'Compute input, number of subgroups in the workgroup.', enable: 'subgroups', type: 'u32' },
 	num_workgroups: { description: 'Compute input, number of workgroups on each axis.', type: 'vec3u' },
 	position: { description: 'Fragment input, `.xy` is the center of the pixel, counted from the top-left corner. In GLSL y starts at the bottom.', type: 'vec4f' },
-	primitive_index: { description: 'Fragment input, number of the triangle. Needs `enable primitive_index;`.', type: 'u32' },
+	primitive_index: { description: 'Fragment input, number of the triangle.', enable: 'primitive_index', type: 'u32' },
 	sample_index: { description: 'Fragment input, number of the sample with multisampling.', type: 'u32' },
 	sample_mask: { description: 'Fragment input or output, samples covered by the pixel.', type: 'u32' },
-	subgroup_id: { description: 'Compute input, number of the subgroup. Needs `enable subgroups;`.', type: 'u32' },
-	subgroup_invocation_id: { description: 'Position inside the subgroup. Needs `enable subgroups;`.', type: 'u32' },
-	subgroup_size: { description: 'Number of invocations in the subgroup. Needs `enable subgroups;`.', type: 'u32' },
+	subgroup_id: { description: 'Compute input, number of the subgroup.', enable: 'subgroups', type: 'u32' },
+	subgroup_invocation_id: { description: 'Position inside the subgroup.', enable: 'subgroups', type: 'u32' },
+	subgroup_size: { description: 'Number of invocations in the subgroup.', enable: 'subgroups', type: 'u32' },
 	vertex_index: { description: 'Vertex input, number of the vertex.', type: 'u32' },
 	workgroup_id: { description: 'Compute input, position of the workgroup.', type: 'vec3u' },
-	workgroup_index: { description: 'Compute input, `workgroup_id` as one number. Needs `requires linear_indexing;`.', type: 'u32' },
+	workgroup_index: { description: 'Compute input, `workgroup_id` as one number.', type: 'u32' },
 };
 
-/** Words only used between `<` and `>`: address spaces, access modes and storage texture formats. */
-export const ENUMERANTS = [
-	'function', 'immediate', 'private', 'storage', 'uniform', 'workgroup',
-	'read', 'read_write', 'write',
-	'bgra8unorm', 'r16float', 'r16sint', 'r16snorm', 'r16uint', 'r16unorm', 'r32float', 'r32sint', 'r32uint', 'r8sint', 'r8snorm', 'r8uint', 'r8unorm',
+export const ADDRESS_SPACE_DOCS: Readonly<Record<string, string>> = {
+	function: 'Local variable of a function, the default there. Mostly written in pointers: `ptr<function, f32>`.',
+	immediate: 'Small values sent with the draw command. Shayders sends none.',
+	private: 'Global variable, every pixel or invocation has its own.',
+	storage: 'Large buffer bound by the app. Shayders binds none.',
+	uniform: 'Read-only values bound by the app. Shayders declares its own.',
+	workgroup: 'Memory shared by the invocations of a compute workgroup.',
+};
+
+export const ACCESS_MODE_DOCS: Readonly<Record<string, string>> = {
+	read: 'The shader only reads.',
+	read_write: 'The shader reads and writes.',
+	write: 'The shader only writes.',
+};
+
+export const TEXEL_FORMATS = [
+	'bgra8unorm','r16float', 'r16sint', 'r16snorm', 'r16uint', 'r16unorm', 'r32float', 'r32sint', 'r32uint', 'r8sint', 'r8snorm', 'r8uint', 'r8unorm',
 	'rg11b10ufloat', 'rg16float', 'rg16sint', 'rg16snorm', 'rg16uint', 'rg16unorm', 'rg32float', 'rg32sint', 'rg32uint', 'rg8sint', 'rg8snorm', 'rg8uint', 'rg8unorm',
 	'rgb10a2uint', 'rgb10a2unorm', 'rgba16float', 'rgba16sint', 'rgba16snorm', 'rgba16uint', 'rgba16unorm', 'rgba32float', 'rgba32sint', 'rgba32uint',
 	'rgba8sint', 'rgba8snorm', 'rgba8uint', 'rgba8unorm',
 ] as const;
+
+const CHANNEL_KINDS: Readonly<Record<string, string>> = {
+	float: 'floats', sint: 'signed integers', snorm: 'numbers from -1 to 1', ufloat: 'positive floats', uint: 'positive integers', unorm: 'numbers from 0 to 1',
+};
+
+/** @example texelFormatDoc('rgba8unorm') // '4 channels (rgba) of 8 bits, numbers from 0 to 1.' */
+export function texelFormatDoc(format: string): string {
+	const [, channels, bits, kind] = /^([a-z]+)([\db]+?(?:a2)?)((?:u|s)?(?:float|int|norm))$/.exec(format.replace('rg11b10', 'rgb11').replace('rgb10a2', 'rgba10'))!;
+	const depth = format.startsWith('rg11') ? '11, 11 and 10 bits' : format.startsWith('rgb10') ? '10 bits, 2 for alpha' : `${bits} bits`;
+	return `${channels.length} channel${channels.length > 1 ? 's' : ''} (${channels}) of ${depth}, ${CHANNEL_KINDS[kind]}.`;
+}
+
+/** Words only used between `<` and `>`: address spaces, access modes and storage texture formats. */
+export const ENUMERANTS: readonly string[] = [...Object.keys(ADDRESS_SPACE_DOCS), ...Object.keys(ACCESS_MODE_DOCS), ...TEXEL_FORMATS];
+
+/** Names `enable` takes. The shader only compiles on GPUs that have the feature. */
+export const EXTENSION_DOCS: Readonly<Record<string, string>> = {
+	atomic_vec2u_min_max: 'Keeps the smallest or largest 64-bit value from many invocations.',
+	clip_distances: 'Lets vertex shaders cut triangles with custom planes.',
+	dual_source_blending: 'Lets a fragment shader output two colors to blend together.',
+	f16: '16-bit floats: `f16`, `vec3h`, `mat4x4h` and numbers like `1.5h`.',
+	primitive_index: 'Gives fragment shaders the number of the triangle.',
+	subgroup_size_control: 'Lets a compute shader pick its subgroup size.',
+	subgroups: 'Functions that share values between invocations running together.',
+};
+
+export const SEVERITY_DOCS: Readonly<Record<string, string>> = {
+	error: 'Compilation fails.',
+	info: 'Reported as information.',
+	off: 'Not reported at all.',
+	warning: 'Reported, the shader still compiles.',
+};
+
+export const DIAGNOSTIC_RULE_DOCS: Readonly<Record<string, string>> = {
+	derivative_uniformity: '`textureSample` and `dpdx` inside branches that not every pixel takes.',
+	subgroup_uniformity: 'Subgroup functions inside branches that not every invocation takes.',
+};
+
+export const INTERPOLATION_DOCS: Readonly<Record<string, string>> = {
+	center: 'Computed at the center of the pixel.',
+	centroid: 'Computed inside the part of the pixel the triangle covers.',
+	either: 'With `flat`, takes the value of any vertex.',
+	first: 'With `flat`, takes the value of the first vertex.',
+	flat: 'No blending, the whole triangle gets the value of one vertex.',
+	linear: 'Blended without perspective.',
+	perspective: 'Blended with perspective, the default.',
+	sample: 'Computed for each sample of the pixel.',
+};

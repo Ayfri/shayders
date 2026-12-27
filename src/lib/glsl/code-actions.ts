@@ -3,11 +3,20 @@ import type { GlslDiagnostic, GlslTextEdit } from '#lib/glsl/lint.js';
 import { getDiagnostics } from '#lib/glsl/markers.js';
 
 const FIX_ALL_TITLES: Readonly<Record<string, string>> = {
+	braces: 'Add every missing brace',
 	'es1-name': 'Change every name WebGL 2 dropped',
 	'float-suffix': `Remove every 'f' suffix`,
+	'glsl-declaration': 'Change every GLSL declaration',
+	'glsl-function': 'Change every GLSL function',
+	'glsl-function-name': 'Change every GLSL function call',
+	'glsl-increment': 'Change every increment WGSL refuses',
+	'glsl-name': 'Change every GLSL variable',
+	'glsl-type': 'Change every GLSL type',
 	'int-to-float': 'Turn every int literal used as a float into a float literal',
 	'int-to-uint': 'Turn every int literal used as a uint into a uint literal',
 	'no-effect': 'Apply the first fix to every statement without effect',
+	'prefer-let': `Change every 'var' that never changes to 'let'`,
+	preprocessor: 'Apply the fix to every preprocessor line',
 	'redundant-arithmetic': 'Remove every no-op operation',
 	'unused-function': 'Remove all unused functions',
 	'unused-uniform': 'Remove all unused uniforms',
@@ -16,11 +25,11 @@ const FIX_ALL_TITLES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Turns the fixes carried by GLSL diagnostics into Monaco quick fixes (lightbulb, Ctrl+. and Alt+Enter), plus a "fix all" action per
+ * Turns the fixes carried by GLSL and WGSL diagnostics into Monaco quick fixes (lightbulb, Ctrl+. and Alt+Enter), plus a "fix all" action per
  * problem kind when the buffer has several.
  */
 export function registerCodeActions(monaco: typeof Monaco): Monaco.IDisposable {
-	return monaco.languages.registerCodeActionProvider('glsl', {
+	return monaco.languages.registerCodeActionProvider(['glsl', 'wgsl'], {
 		provideCodeActions(model, range, context) {
 			const diagnostics = getDiagnostics(model);
 			const versionId = model.getVersionId();

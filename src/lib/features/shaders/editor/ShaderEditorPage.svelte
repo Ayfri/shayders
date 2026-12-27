@@ -229,6 +229,10 @@
 		buffers = buffers.map((buffer) => (buffer.id === id ? { ...buffer, label } : buffer));
 	}
 
+	function editBuffer(id: string, code: string) {
+		buffers = withLatestBufferCode(buffers, id, code);
+	}
+
 	function removeBuffer(id: string) {
 		const label = buffers.find((buffer) => buffer.id === id)?.label;
 		if (id !== 'image' && confirm(`Remove "${label}" and its code? This can't be undone.`)) void changeBuffers(removeUserBuffer(buffersWithLatestCode(), activeBufferId, id));
@@ -417,6 +421,7 @@
 		bind:value={editorValue}
 		errors={error}
 		{language}
+		onBufferEdit={editBuffer}
 		onPreview={previewCode}
 		onRun={run}
 		uniforms={uniformCatalog}

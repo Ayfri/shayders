@@ -1,5 +1,10 @@
 <script lang="ts" module>
+	import type { GraphicsApi } from '#features/shaders/model/graphics-api.js';
 	import { BUILTIN_CATEGORIES, builtinDocs, type GlslDoc } from '#lib/glsl/builtins.js';
+	import { BUILTIN_CATEGORIES as WGSL_CATEGORIES, BUILTIN_FUNCTIONS } from '#lib/wgsl/builtins.js';
+	import { DOMAIN_DOCS, typeText } from '#lib/wgsl/types.js';
+	import { builtinOverloads } from '#lib/wgsl/unit.js';
+	import { BUILTIN_VALUE_DOCS } from '#lib/wgsl/vocabulary.js';
 
 	type MarkdownPart = string | { type: 'italic' | 'bold' | 'code'; content: string };
 
@@ -10,12 +15,21 @@
 	}
 
 	interface Entry {
-		doc: GlslDoc;
+		doc: Pick<GlslDoc, 'description' | 'details' | 'examples' | 'params'>;
 		/** Lowercased name and description, matched against the search field. */
 		haystack: string;
 		name: string;
+		/** Line to add at the top of the shader to use it. */
+		needs?: string;
 		signatures: ParsedSignature[];
 		type: string;
+	}
+
+	interface Catalog {
+		categories: { entries: Entry[]; label: string }[];
+		count: number;
+		variables: Entry[];
+		variablesLabel: string;
 	}
 
 	function parseMarkdown(text: string): MarkdownPart[] {
@@ -70,9 +84,9 @@
 	}
 
 	function getTypeColor(type: string): string {
-		if (/^mat[234](x[234])?$|^mat[NM]/.test(type)) return 'text-amber-400';
-		if (/^(float|int|bool|uint|gen[IBU]?Type)$/.test(type)) return 'text-emerald-400';
-		if (/^[iu]?sampler/.test(type)) return 'text-rose-400';
+		if (/^mat[234](x[234][fh]?)?$|^mat[NMCR]/.test(type)) return 'text-amber-400';
+		if (/^(float|int|bool|uint|gen[IBU]?Type|[iu]32|f16|f32|[A-Z]\d?)$/.test(type)) return 'text-emerald-400';
+		if (/^(?:[iu]?sampler|texture_)/.test(type)) return 'text-rose-400';
 		return 'text-cyan-400';
 	}
 
@@ -81,21 +95,45 @@
 			doc,
 			haystack: `${name} ${doc.description}`.toLowerCase(),
 			name,
+			needs: doc.extension && `#extension ${doc.extension} : enable`,
 			signatures: doc.signature.split('\n').flatMap((signature) => parseSignature(signature) ?? []),
 			type: doc.signature.match(/^(\S+)/)?.[1] ?? '',
 		};
 	}
 
+	function wgslFunction(name: string): Entry {
+		const { description, enable, feature, type } = BUILTIN_FUNCTIONS[name];
+		const details = [type && DOMAIN_DOCS[type], feature && `Part of \`${feature}\`, which older browsers don't have.`].filter(Boolean).join(' ');
+		return {
+			doc: { description, details: details || undefined },
+			haystack: `${name} ${description}`.toLowerCase(),
+			name,
+			needs: enable && `enable ${enable};`,
+			signatures: builtinOverloads(name).map(({ parameters, result }) => ({
+				functionName: name, params: parameters.map((parameter) => ({ name: parameter.name, type: typeText(parameter.type) })), returnType: result ? typeText(result) : '',
+			})),
+			type: '',
+		};
+	}
+
+	const WGSL_CATALOG: Catalog = {
+		categories: WGSL_CATEGORIES.map(({ label, names }) => ({ entries: names.map(wgslFunction), label })),
+		count: Object.keys(BUILTIN_FUNCTIONS).length + Object.keys(BUILTIN_VALUE_DOCS).length,
+		variables: Object.entries(BUILTIN_VALUE_DOCS).map(([name, { description, enable, type }]) => ({
+			doc: { description, examples: [`@builtin(${name}) ${name}: ${type}`] }, haystack: `@builtin ${name} ${description}`.toLowerCase(), name, needs: enable && `enable ${enable};`, signatures: [], type,
+		})),
+		variablesLabel: '@builtin values',
+	};
+
 	/** Variables and functions one GLSL version has. */
-	function catalogOf(es3: boolean) {
+	function glslCatalog(es3: boolean): Catalog {
 		const available = Object.entries(builtinDocs(es3)).filter(([, doc]) => !doc.unavailable).map(([name, doc]) => entryOf(name, doc));
 		const byName = new Map(available.map((entry) => [entry.name, entry]));
 		const categories = BUILTIN_CATEGORIES.map(({ label, names }) => ({ entries: names.flatMap((name) => byName.get(name) ?? []), label }));
-		return { categories, count: available.length, variables: available.filter(({ name }) => name.startsWith('gl_')).sort((a, b) => a.name.localeCompare(b.name)) };
+		return { categories, count: available.length, variables: available.filter(({ name }) => name.startsWith('gl_')).sort((a, b) => a.name.localeCompare(b.name)), variablesLabel: 'Built-in variables' };
 	}
 
-	const ES1_CATALOG = catalogOf(false);
-	const ES3_CATALOG = catalogOf(true);
+	const CATALOGS: Readonly<Record<GraphicsApi, Catalog>> = { webgl: glslCatalog(false), webgl2: glslCatalog(true), webgpu: WGSL_CATALOG };
 </script>
 
 <script lang="ts">
@@ -103,8 +141,9 @@
 	import type { UniformDescriptor } from '#features/shaders/editor/uniforms.js';
 
 	interface Props {
-		/** GLSL ES 3.00 (WebGL 2) instead of 1.00. */
-		es3?: boolean;
+		/** Decides the language of the listed functions. */
+		api?: GraphicsApi;
+		/** GLSL only, WGSL shaders read every input without declaring it. */
 		onToggle?: (name: string, type: string) => void;
 		open?: boolean;
 		presentNames?: Set<string>;
@@ -112,12 +151,13 @@
 		values?: Record<string, string>;
 	}
 
-	let { es3 = false, onToggle, open = $bindable(false), presentNames = new Set(), uniforms = [], values = {} }: Props = $props();
+	let { api = 'webgl', onToggle, open = $bindable(false), presentNames = new Set(), uniforms = [], values = {} }: Props = $props();
 
 	let query = $state('');
 	let expanded = $state<string | null>(null);
 
-	const catalog = $derived(es3 ? ES3_CATALOG : ES1_CATALOG);
+	const catalog = $derived(CATALOGS[api]);
+	const isWgsl = $derived(api === 'webgpu');
 	const needle = $derived(query.trim().toLowerCase());
 	const visibleUniforms = $derived(uniforms.filter((u) => !needle || `${u.name} ${u.description ?? ''}`.toLowerCase().includes(needle)));
 	const visibleVariables = $derived(catalog.variables.filter((entry) => entry.haystack.includes(needle)));
@@ -139,8 +179,20 @@
 	{/each}
 {/snippet}
 
-{#snippet signature(parsed: ParsedSignature)}
+{#snippet wgslSignature({ functionName, params, returnType }: ParsedSignature)}
+	<span class="text-foreground">{functionName}(</span>{#each params as param, i (param.name)}{#if i > 0}<span class="text-foreground">,</span>{' '}{/if}<span class="text-white">{param.name}</span><span class="text-foreground">:</span>{' '}<span class={getTypeColor(param.type)}>{param.type}</span>{/each}<span class="text-foreground">)</span>{#if returnType}<span class="text-foreground">{' -> '}</span><span class={getTypeColor(returnType)}>{returnType}</span>{/if}
+{/snippet}
+
+{#snippet glslSignature(parsed: ParsedSignature)}
 	<span class={getTypeColor(parsed.returnType)}>{parsed.returnType}</span><span class="text-foreground">{' '}{parsed.functionName}(</span>{#each parsed.params as param, i}{#if i > 0}<span class="text-foreground">,</span>{' '}{/if}<span class={getTypeColor(param.type)}>{param.type}</span><span class="text-white">{' '}{param.name}</span>{/each}<span class="text-foreground">)</span>
+{/snippet}
+
+{#snippet signature(parsed: ParsedSignature)}
+	{#if isWgsl}{@render wgslSignature(parsed)}{:else}{@render glslSignature(parsed)}{/if}
+{/snippet}
+
+{#snippet needsBadge(needs: string)}
+	<span title="Needs {needs}" class="shrink-0 rounded bg-amber-400/15 px-1 text-10 text-amber-300">{isWgsl ? 'enable' : 'ext'}</span>
 {/snippet}
 
 {#snippet details(entry: Entry)}
@@ -152,8 +204,8 @@
 				{/each}
 			</div>
 		{/if}
-		{#if entry.doc.extension}
-			<span class="text-amber-300">Needs <code class="bg-background px-0.5 rounded">#extension {entry.doc.extension} : enable</code></span>
+		{#if entry.needs}
+			<span class="text-amber-300">Needs <code class="bg-background px-0.5 rounded">{entry.needs}</code></span>
 		{/if}
 		{#if entry.doc.params}
 			<ul class="flex flex-col gap-0.5 text-foreground/85">
@@ -194,23 +246,25 @@
 	{#if open}
 		<label class="mx-4 mb-1 flex items-center gap-2 rounded border border-border bg-background px-2 py-1 text-xs text-muted focus-within:border-accent/60">
 			<Search size={12} class="shrink-0" />
-			<input bind:value={query} placeholder="Search a function, a uniform…" class="w-full bg-transparent text-foreground outline-none placeholder:text-subtle" />
+			<input bind:value={query} placeholder={isWgsl ? 'Search a function, an input…' : 'Search a function, a uniform…'} class="w-full bg-transparent text-foreground outline-none placeholder:text-subtle" />
 		</label>
 		<div class="overflow-y-auto min-h-0 mb-2 text-xs">
 			{#if visibleUniforms.length > 0}
-				{@render sectionTitle('Uniforms')}
+				{@render sectionTitle(isWgsl ? 'Inputs' : 'Uniforms')}
 				{#each visibleUniforms as u (u.name)}
-					{const present = $derived(presentNames.has(u.name))}
+					{const present = $derived(isWgsl || presentNames.has(u.name))}
 					<div class="flex items-baseline gap-1 px-4 py-1 hover:bg-panel group">
-						<button
-							onclick={() => onToggle?.(u.name, u.type)}
-							title={present ? `Remove uniform ${u.name}` : `Add uniform ${u.name}`}
-							aria-label={present ? `Remove uniform ${u.name}` : `Add uniform ${u.name}`}
-							class="relative flex w-3.5 shrink-0 items-center justify-center self-center"
-						>
-							<span class={['block size-1.5 rounded-full group-hover:hidden', present ? 'bg-green-400/70' : 'bg-border']}></span>
-							<span class={['hidden text-11 font-bold leading-none group-hover:block', present ? 'text-red-400' : 'text-accent']}>{present ? '−' : '+'}</span>
-						</button>
+						{#if !isWgsl}
+							<button
+								onclick={() => onToggle?.(u.name, u.type)}
+								title={present ? `Remove uniform ${u.name}` : `Add uniform ${u.name}`}
+								aria-label={present ? `Remove uniform ${u.name}` : `Add uniform ${u.name}`}
+								class="relative flex w-3.5 shrink-0 items-center justify-center self-center"
+							>
+								<span class={['block size-1.5 rounded-full group-hover:hidden', present ? 'bg-green-400/70' : 'bg-border']}></span>
+								<span class={['hidden text-11 font-bold leading-none group-hover:block', present ? 'text-red-400' : 'text-accent']}>{present ? '−' : '+'}</span>
+							</button>
+						{/if}
 						<span class="{present ? getTypeColor(u.type) : 'text-subtle'} font-mono shrink-0 text-11">{u.type}</span>
 						<span class="{present ? 'text-foreground' : 'text-muted'} font-mono shrink-0 font-semibold text-11">{u.name}</span>
 						{#if u.description}
@@ -226,11 +280,12 @@
 			{/if}
 
 			{#if visibleVariables.length > 0}
-				{@render sectionTitle('Built-in variables')}
+				{@render sectionTitle(catalog.variablesLabel)}
 				{#each visibleVariables as entry (entry.name)}
 					<button onclick={() => (expanded = expanded === entry.name ? null : entry.name)} class="flex w-full items-baseline gap-1 px-4 py-1 text-left hover:bg-panel">
 						<span class="{getTypeColor(entry.type)} font-mono shrink-0 text-11 whitespace-nowrap">{entry.type}</span>
 						<span class="text-foreground font-mono shrink-0 font-semibold text-11 whitespace-nowrap">{entry.name}</span>
+						{#if entry.needs}{@render needsBadge(entry.needs)}{/if}
 						<span class="text-muted ml-1 flex-1 leading-snug text-11 {expanded === entry.name ? '' : 'truncate'}">{@render markdown(entry.doc.description)}</span>
 					</button>
 					{#if expanded === entry.name}{@render details(entry)}{/if}
@@ -244,9 +299,7 @@
 						<span class="font-mono shrink-0 text-11 whitespace-nowrap">
 							{#if entry.signatures[0]}{@render signature(entry.signatures[0])}{:else}<span class="text-blue-300">{entry.name}</span>{/if}
 						</span>
-						{#if entry.doc.extension}
-							<span title="Needs #extension {entry.doc.extension}" class="shrink-0 rounded bg-amber-400/15 px-1 text-10 text-amber-300">ext</span>
-						{/if}
+						{#if entry.needs}{@render needsBadge(entry.needs)}{/if}
 						<span class="text-muted ml-1 flex-1 leading-snug text-11 {expanded === entry.name ? '' : 'truncate'}">{@render markdown(entry.doc.description)}</span>
 					</button>
 					{#if expanded === entry.name}{@render details(entry)}{/if}

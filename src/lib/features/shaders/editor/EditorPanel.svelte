@@ -22,6 +22,7 @@
 		value: string;
 		errors?: string;
 		language: ShaderLanguage;
+		onBufferEdit: (bufferId: string, code: string) => void;
 		onPreview?: (bufferId: string, code: string) => void;
 		onRun?: () => void;
 		uniforms: UniformDescriptor[];
@@ -52,6 +53,7 @@
 		value = $bindable(),
 		errors = '',
 		language,
+		onBufferEdit,
 		onPreview,
 		onRun,
 		uniforms,
@@ -385,8 +387,8 @@
 		{#if channelsOpen}
 			<ChannelsPanel {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
-		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onPreview} {onRun} onBufferFocus={onTabChange} />
-		<BuiltinsPanel es3={bufferApi === 'webgl2'} {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
+		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onBufferEdit} {onPreview} {onRun} onBufferFocus={onTabChange} />
+		<BuiltinsPanel api={bufferApi} {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
 	</div>
 {/if}
 

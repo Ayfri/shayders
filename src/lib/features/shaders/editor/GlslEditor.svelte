@@ -17,12 +17,14 @@
 		errors?: string;
 		/** Also the Monaco language id. */
 		language: ShaderLanguage;
+		/** New code of a buffer that is not on screen, from a rename that reaches it. */
+		onBufferEdit: (id: string, code: string) => void;
 		onBufferFocus?: (id: string) => void;
 		onPreview?: (bufferId: string, code: string) => void;
 		onRun?: () => void;
 	}
 
-	let { activeBufferId, buffers, value = $bindable(), errors = '', language, onBufferFocus, onPreview, onRun }: Props = $props();
+	let { activeBufferId, buffers, value = $bindable(), errors = '', language, onBufferEdit, onBufferFocus, onPreview, onRun }: Props = $props();
 
 	const ACTIVE_EDITOR_KEY = '__glslActiveEditor';
 	const ANALYSIS_DEBOUNCE_MS = 120;
@@ -118,7 +120,7 @@
 				if (model.uri.scheme === WORKSPACE_SCHEME && model.uri.authority === workspaceId) onPreview?.(bufferIdFromPath(model.uri.path), code);
 			};
 			registerGlslProviders(monaco, previewColor);
-			disposables.push(registerWgsl(monaco));
+			disposables.push(registerWgsl(monaco, previewColor, (model, code) => onBufferEdit(bufferIdFromPath(model.uri.path), code)));
 
 			for (const buffer of buffers) ensureWorkspaceModel(monaco, buffer);
 			const initialModel = getWorkspaceModel(monaco, activeBufferId) ?? getWorkspaceModels(monaco)[0] ?? null;
