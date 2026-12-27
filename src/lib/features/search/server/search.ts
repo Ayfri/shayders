@@ -8,7 +8,7 @@ import {
 	type SearchUserMatch,
 	type SiteSearchResults,
 } from '../search.js';
-import { deserializeShaderContent, hydrateChannels } from '#features/shaders/model/shader-content.js';
+import { hydrateShaderContent } from '#features/shaders/model/shader-content.js';
 import { getUserProfilePath } from '#lib/site.js';
 
 interface SearchSiteOptions {
@@ -59,8 +59,7 @@ function mapShader(shader: ExpandedShader): SearchShaderMatch {
 	return {
 		authorName: getUserDisplayName(shader.expand?.user_id?.name),
 		authorProfilePath: getUserProfilePath(shader.user_id),
-		buffers: deserializeShaderContent(shader.content).buffers,
-		channels: hydrateChannels(shader.content),
+		...hydrateShaderContent(shader.content),
 		created: shader.created,
 		description: shader.description ?? '',
 		id: shader.id,

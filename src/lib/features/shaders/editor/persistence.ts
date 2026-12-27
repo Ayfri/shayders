@@ -1,10 +1,8 @@
-import { type ChannelEntry, deserializeShaderContent, hydrateChannels, isRecord, type ShaderBuffer, serializeShaderContent } from '#features/shaders/model/shader-content.js';
+import { hydrateShaderContent, isRecord, serializeShaderContent, type ShaderSource } from '#features/shaders/model/shader-content.js';
 import { type ShaderVisibility, VISIBILITY_OPTIONS } from '#features/shaders/model/shader-visibility.js';
 import { SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js';
 
-interface ShaderMutationPayload {
-	buffers: ShaderBuffer[];
-	channels: ChannelEntry[];
+interface ShaderMutationPayload extends ShaderSource {
 	description: string;
 	name: string;
 	token: string;
@@ -27,9 +25,7 @@ interface ShaderMutationResponse {
 	};
 }
 
-export interface EditableShader {
-	buffers: ShaderBuffer[];
-	channels: ChannelEntry[];
+export interface EditableShader extends ShaderSource {
 	description: string;
 	name: string;
 	visiblity: ShaderVisibility;
@@ -54,12 +50,11 @@ function draftKey(shaderId: string | null): string {
 export function readShaderDraft(shaderId: string | null): EditableShader | null {
 	const draft: unknown = JSON.parse(localStorage.getItem(draftKey(shaderId)) ?? 'null');
 	if (!isRecord(draft)) return null;
-	const { buffers } = deserializeShaderContent(draft);
-	if (buffers.length === 0) return null;
+	const source = hydrateShaderContent(draft);
+	if (source.buffers.length === 0) return null;
 
 	return {
-		buffers,
-		channels: hydrateChannels(draft),
+		...source,
 		description: String(draft.description ?? ''),
 		name: String(draft.name ?? 'Untitled Shader'),
 		visiblity: VISIBILITY_OPTIONS.find((option) => option.value === draft.visiblity)?.value ?? 'private',
@@ -71,9 +66,9 @@ export function removeShaderDraft(shaderId: string | null): void {
 }
 
 /** Images and videos that were never uploaded only exist as blob URLs of this tab, so they aren't part of the draft. */
-export function saveShaderDraft(shaderId: string | null, { buffers, channels, ...details }: EditableShader): boolean {
+export function saveShaderDraft(shaderId: string | null, { buffers, channels, language, ...details }: EditableShader): boolean {
 	try {
-		localStorage.setItem(draftKey(shaderId), JSON.stringify({ ...details, ...serializeShaderContent(buffers, channels) }));
+		localStorage.setItem(draftKey(shaderId), JSON.stringify({ ...details, ...serializeShaderContent({ buffers, channels, language }) }));
 		return true;
 	} catch (error) {
 		console.error('Error during local save', error);
@@ -91,7 +86,7 @@ export async function saveShaderRecord(payload: SaveShaderMutationPayload): Prom
 function postShaderMutation(payload: ShaderMutationPayload, extra: Record<string, unknown>): Promise<Response> {
 	return fetch('/api/shaders', {
 		body: JSON.stringify({
-			content: serializeShaderContent(payload.buffers, payload.channels),
+			content: serializeShaderContent(payload),
 			description: payload.description,
 			name: payload.name,
 			visiblity: payload.visiblity,

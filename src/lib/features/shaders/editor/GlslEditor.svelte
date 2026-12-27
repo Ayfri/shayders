@@ -2,23 +2,27 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import type * as Monaco from 'monaco-editor/editor';
 	import { editorSettings, settingsToMonaco } from '#features/shaders/editor/editor-settings.svelte.js';
+	import type { ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 	import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
-	import { conf, language } from '#lib/glsl/language.js';
+	import { conf, language as glslLanguage } from '#lib/glsl/language.js';
 	import { applyErrors, applyLint } from '#lib/glsl/markers.js';
 	import { modelLabels, registerGlslProviders } from '#lib/glsl/providers.js';
 	import { registerMaterialDarkerTheme } from '#lib/themes/material-darker.js';
+	import { registerWgsl } from '#lib/wgsl/providers.js';
 
 	interface Props {
 		activeBufferId: string;
 		buffers: ShaderBuffer[];
 		value: string;
 		errors?: string;
+		/** Also the Monaco language id. */
+		language: ShaderLanguage;
 		onBufferFocus?: (id: string) => void;
 		onPreview?: (bufferId: string, code: string) => void;
 		onRun?: () => void;
 	}
 
-	let { activeBufferId, buffers, value = $bindable(), errors = '', onBufferFocus, onPreview, onRun }: Props = $props();
+	let { activeBufferId, buffers, value = $bindable(), errors = '', language, onBufferFocus, onPreview, onRun }: Props = $props();
 
 	const ACTIVE_EDITOR_KEY = '__glslActiveEditor';
 	const ANALYSIS_DEBOUNCE_MS = 120;
@@ -60,7 +64,7 @@
 
 	function ensureWorkspaceModel(monaco: typeof Monaco, buffer: ShaderBuffer): Monaco.editor.ITextModel {
 		const uri = monaco.Uri.from({ authority: workspaceId, path: `/${buffer.id}`, scheme: WORKSPACE_SCHEME });
-		const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(buffer.code, 'glsl', uri);
+		const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(buffer.code, language, uri);
 		modelLabels.set(model, buffer.label);
 		return model;
 	}
@@ -108,11 +112,13 @@
 				monaco.languages.register({ id: 'glsl' });
 			}
 			monaco.languages.setLanguageConfiguration('glsl', conf);
-			monaco.languages.setMonarchTokensProvider('glsl', language);
+			monaco.languages.setMonarchTokensProvider('glsl', glslLanguage);
 			registerMaterialDarkerTheme(monaco);
-			registerGlslProviders(monaco, (model, code) => {
+			const previewColor = (model: Monaco.editor.ITextModel, code: string) => {
 				if (model.uri.scheme === WORKSPACE_SCHEME && model.uri.authority === workspaceId) onPreview?.(bufferIdFromPath(model.uri.path), code);
-			});
+			};
+			registerGlslProviders(monaco, previewColor);
+			disposables.push(registerWgsl(monaco));
 
 			for (const buffer of buffers) ensureWorkspaceModel(monaco, buffer);
 			const initialModel = getWorkspaceModel(monaco, activeBufferId) ?? getWorkspaceModels(monaco)[0] ?? null;
@@ -123,7 +129,7 @@
 			const instance = monaco.editor.create(container, {
 				automaticLayout: true,
 				fixedOverflowWidgets: true,
-				language: 'glsl',
+				language,
 				model: initialModel,
 				padding: { top: 16 },
 				scrollbar: { horizontalScrollbarSize: 10, useShadows: false, verticalScrollbarSize: 10 },
@@ -235,6 +241,12 @@
 			monacoApi = null;
 		};
 	}
+
+	/** Comes before the effects that replace the code, so nothing reads it in the previous language. */
+	$effect(() => {
+		const monaco = monacoApi;
+		if (monaco) for (const model of getWorkspaceModels(monaco)) monaco.editor.setModelLanguage(model, language);
+	});
 
 	/** Pushes external value changes (tab switch, uniform toggles, Shadertoy conversion) into the active model. */
 	$effect(() => {

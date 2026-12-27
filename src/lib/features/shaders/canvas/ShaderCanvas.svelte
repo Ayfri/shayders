@@ -6,7 +6,8 @@
 	import { FULLSCREEN_TOGGLE_KEY } from '#features/shaders/model/shader-domain.js';
 	import { CanvasRecorder, captureFileName, downloadBlob } from '#features/shaders/canvas/canvas-capture.svelte.js';
 	import { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
-	import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
+	import { type GraphicsApi, graphicsApiOf, type ShaderLanguage } from '#features/shaders/model/graphics-api.js';
+	import { WebGpuCanvasRuntime } from '#features/shaders/webgpu/runtime.js';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
@@ -17,6 +18,9 @@
 		channels?: ChannelEntry[];
 		error?: string;
 		isSavingLocally?: boolean;
+		/** Read once, a canvas can't leave WebGL for WebGPU: the page remounts this component with `{#key}`. */
+		language: ShaderLanguage;
+		onApiChange: (api: GraphicsApi) => void;
 		onFork?: () => void;
 		onOpenInfo: () => void;
 		onWebcamError: () => void;
@@ -32,6 +36,8 @@
 		channels = [],
 		error = $bindable(''),
 		isSavingLocally = false,
+		language,
+		onApiChange,
 		onFork,
 		onOpenInfo,
 		onWebcamError,
@@ -53,7 +59,8 @@
 	const recorder = new CanvasRecorder();
 	const shaderState = getShaderState();
 
-	const runtime = new ShaderCanvasRuntime({
+	const Runtime = untrack(() => language) === 'wgsl' ? WebGpuCanvasRuntime : ShaderCanvasRuntime;
+	const runtime = new Runtime({
 		getBuffers: () => buffers,
 		getCanvas: () => canvas,
 		getChannels: () => channels,
@@ -123,7 +130,7 @@
 		untrack(() => runtime.syncCanvasSize());
 	});
 
-	/** Mounting reads buffers, channels and settings, untracked so editing them never remounts the WebGL runtime. */
+	/** Mounting reads buffers, channels and settings, untracked so editing them never remounts the runtime. */
 	function attachRuntime(element: HTMLCanvasElement) {
 		canvas = element;
 		canFullscreen = document.fullscreenEnabled;
@@ -142,6 +149,7 @@
 <div bind:this={wrapper} role="application" class="group relative flex h-full w-full min-w-0 flex-col bg-black outline-none">
 	{#if !isFullscreen}
 		<ShaderCanvasToolbar
+			api={graphicsApiOf(language, buffers)}
 			{authorId}
 			{authorName}
 			{buildTime}
@@ -149,11 +157,11 @@
 			{captureScreenshot}
 			{isSavingLocally}
 			{recorder}
+			{onApiChange}
 			{onFork}
 			{onOpenInfo}
 			{toggleRecording}
 			{viewOnly}
-			webgl2={needsWebGL2(buffers)}
 		/>
 	{/if}
 

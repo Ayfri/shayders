@@ -8,16 +8,19 @@
 	import ShaderInfoModal from '#features/shaders/editor/ShaderInfoModal.svelte';
 	import { pb } from '#lib/pocketbase.js';
 	import { getShaderPath } from '#lib/site.js';
+	import { GRAPHICS_APIS, type GraphicsApi, graphicsApiOf, type ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 	import type { ShaderVisibility } from '#features/shaders/model/shader-visibility.js';
 	import {
 		addCommonBuffer,
 		addUserBuffer,
 		applyChannelUniform,
 		canAddUserBuffer,
+		convertBuffers,
 		duplicateUserBuffer,
 		removeUserBuffer,
 		resolveInitialBuffers,
 		resolveInitialChannels,
+		starterBuffers,
 		withLatestBufferCode,
 	} from '#features/shaders/editor/buffers.js';
 	import {
@@ -50,15 +53,17 @@
 		initialChannels?: ChannelEntry[];
 		initialDescription?: string;
 		initialId?: string;
+		initialLanguage?: ShaderLanguage;
 		initialName?: string;
 		initialVisiblity?: ShaderVisibility;
 		viewOnly?: boolean;
 	}
 
-	let { authorId, authorName, initialBuffers, initialChannels, initialDescription, initialId, initialName, initialVisiblity, viewOnly = false }: Props = $props();
+	let { authorId, authorName, initialBuffers, initialChannels, initialDescription, initialId, initialLanguage = 'glsl', initialName, initialVisiblity, viewOnly = false }: Props = $props();
 	const start = untrack(() => ({
 		buffers: resolveInitialBuffers(initialBuffers),
 		channels: resolveInitialChannels(initialChannels),
+		language: initialLanguage,
 		state: new ShaderState({ description: initialDescription, id: initialId, name: initialName, visiblity: initialVisiblity }),
 	}));
 	const shaderState = setShaderState(start.state);
@@ -74,8 +79,11 @@
 	/** `save` is the first save of a shader, which asks for the name and visibility before publishing anything. */
 	let infoModal = $state<'edit' | 'save' | null>(null);
 	let justSaved = $state(false);
+	let language = $state(start.language);
 	let panelOpen = $state(false);
-	let shaderCanvas: ReturnType<typeof ShaderCanvas> | null = null;
+	let shaderCanvas = $state.raw<ReturnType<typeof ShaderCanvas> | null>(null);
+	/** Code left behind by a switch between GLSL and WGSL, nothing translates one into the other. */
+	let shelf = $state.raw<Partial<Record<ShaderLanguage, ShaderBuffer[]>>>({});
 	let thumbnails = $state.raw<Record<string, string>>({});
 	let uniformValues = $state.raw<Record<string, string>>({});
 	/** The webcam only opens on a click, even when the browser already granted it to the site for another shader. */
@@ -90,6 +98,7 @@
 			buffers: buffersWithLatestCode(),
 			channels,
 			description: shaderState.description,
+			language,
 			name: shaderState.name.trim() || 'Untitled Shader',
 			visiblity: shaderState.visiblity,
 		};
@@ -119,7 +128,33 @@
 		shaderCanvas?.run();
 	}
 
+	/** The canvas is replaced, what the previous one reported goes with it. */
+	function setLanguage(next: ShaderLanguage) {
+		if (next === language) return;
+		language = next;
+		error = '';
+		thumbnails = {};
+		uniformValues = {};
+	}
+
+	async function switchApi(api: GraphicsApi) {
+		const nextLanguage = api === 'webgpu' ? 'wgsl' : 'glsl';
+		let next = buffersWithLatestCode();
+		if (nextLanguage !== language) {
+			const current = next;
+			next = shelved ?? starterBuffers(nextLanguage);
+			shelf = { [language]: current };
+			setLanguage(nextLanguage);
+		}
+		if (api !== 'webgpu' && graphicsApiOf('glsl', next) !== api) next = convertBuffers(next, api);
+		await changeBuffers({ activeBufferId: next.some(({ id }) => id === activeBufferId) ? activeBufferId : 'image', buffers: next });
+		/** The switch is replaced with the canvas it sits on, the keyboard focus would go back to the top of the page. */
+		document.querySelector<HTMLInputElement>('input[name="graphics-api"]:checked')?.focus();
+	}
+
 	function openShader(shader: EditableShader) {
+		setLanguage(shader.language);
+		shelf = {};
 		channels = shader.channels;
 		shaderState.description = shader.description;
 		shaderState.name = shader.name;
@@ -127,6 +162,11 @@
 		void changeBuffers({ activeBufferId: 'image', buffers: shader.buffers });
 		savedShader = JSON.stringify(currentShader());
 	}
+
+	const shelvedLanguage = $derived<ShaderLanguage>(language === 'glsl' ? 'wgsl' : 'glsl');
+	const shelved = $derived(shelf[shelvedLanguage]);
+	/** Only code someone wrote is worth a notice, not an untouched starter. */
+	const shelvedApi = $derived(shelved && JSON.stringify(shelved) !== JSON.stringify(starterBuffers(shelvedLanguage)) ? graphicsApiOf(shelvedLanguage, shelved) : null);
 
 	const initialShader = currentShader();
 
@@ -153,7 +193,7 @@
 		channels = channels.map((entry) => (entry.id === channel.id ? channel : entry));
 
 		const isActive = channel.type != null;
-		if ((previous?.type != null) !== isActive) {
+		if (language === 'glsl' && (previous?.type != null) !== isActive) {
 			void changeBuffers({ buffers: applyChannelUniform(buffersWithLatestCode(), channel.id, isActive) });
 		}
 	}
@@ -177,12 +217,12 @@
 		applyBuffers(buffersWithLatestCode(), id);
 	}
 
-	function addBuffer() {
-		if (canAddUserBuffer(buffers)) void changeBuffers(addUserBuffer(buffersWithLatestCode()));
+	function addBuffer(compute = false) {
+		if (canAddUserBuffer(buffers)) void changeBuffers(addUserBuffer(buffersWithLatestCode(), language, compute));
 	}
 
 	function addCommon() {
-		if (!buffers.some((buffer) => buffer.id === 'common')) void changeBuffers({ activeBufferId: 'common', buffers: addCommonBuffer(buffersWithLatestCode()) });
+		if (!buffers.some((buffer) => buffer.id === 'common')) void changeBuffers({ activeBufferId: 'common', buffers: addCommonBuffer(buffersWithLatestCode(), language) });
 	}
 
 	function renameBuffer(id: string, label: string) {
@@ -198,7 +238,7 @@
 		if (id !== 'image' && canAddUserBuffer(buffers)) void changeBuffers(duplicateUserBuffer(buffersWithLatestCode(), id));
 	}
 
-	const uniformCatalog = $derived(buildUniformCatalog(buffers, editorValue));
+	const uniformCatalog = $derived(buildUniformCatalog(buffers, editorValue, language));
 	const presentNames = $derived(new Set(parseUniforms(editorValue).map((uniform) => uniform.name)));
 
 	function toggleUniform(name: string, type: string) {
@@ -343,31 +383,40 @@
 		{#if draftRestored}
 			{@render notice('Your local draft is back.', 'Discard draft', discardDraft)}
 		{/if}
+		{#if shelvedApi}
+			{const { label } = $derived(GRAPHICS_APIS[shelvedApi])}
+			{@render notice(`Your ${label} code is kept until you leave this page. Only the ${GRAPHICS_APIS[graphicsApiOf(language, buffers)].label} version is saved.`, `Back to ${label}`, () => switchApi(shelvedApi))}
+		{/if}
 		{#if webcamBlocked}
 			{@render notice(webcamFailed ? 'The webcam is blocked or missing, check the permission in your browser.' : 'This shader uses your webcam. The image stays in your browser.', webcamFailed ? 'Try again' : 'Turn on webcam', allowWebcam)}
 		{/if}
 		<div class="min-h-0 flex-1">
-			<ShaderCanvas
-				bind:this={shaderCanvas}
-				{buffers}
-				channels={activeChannels}
-				bind:error
-				bind:uniformValues
-				bind:thumbnails
-				isSavingLocally={!viewOnly && !auth.isLoggedIn}
-				onOpenInfo={() => (infoModal = 'edit')}
-				onWebcamError={handleWebcamError}
-				{viewOnly}
-				{authorId}
-				{authorName}
-				onFork={forkProject}
-			/>
+			{#key language}
+				<ShaderCanvas
+					bind:this={shaderCanvas}
+					{buffers}
+					channels={activeChannels}
+					bind:error
+					bind:uniformValues
+					bind:thumbnails
+					isSavingLocally={!viewOnly && !auth.isLoggedIn}
+					{language}
+					onApiChange={switchApi}
+					onOpenInfo={() => (infoModal = 'edit')}
+					onWebcamError={handleWebcamError}
+					{viewOnly}
+					{authorId}
+					{authorName}
+					onFork={forkProject}
+				/>
+			{/key}
 		</div>
 	</div>
 
 	<EditorPanel
 		bind:value={editorValue}
 		errors={error}
+		{language}
 		onPreview={previewCode}
 		onRun={run}
 		uniforms={uniformCatalog}

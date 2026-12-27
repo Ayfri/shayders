@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { ShadersResponse, UsersResponse } from '#lib/pocketbase-types.js';
-import { deserializeShaderContent, hydrateChannels } from '#features/shaders/model/shader-content.js';
+import { hydrateShaderContent } from '#features/shaders/model/shader-content.js';
 import { toIsoDate } from '#lib/site.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
@@ -25,8 +25,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			created: toIsoDate(shader.created),
 			description: shader.description ?? '',
 			updated: toIsoDate(shader.updated),
-			buffers: deserializeShaderContent(shader.content).buffers,
-			channels: hydrateChannels(shader.content),
+			...hydrateShaderContent(shader.content),
 			visiblity,
 			authorId: shader.user_id,
 			authorName: shader.expand?.user_id?.name || 'Unknown',

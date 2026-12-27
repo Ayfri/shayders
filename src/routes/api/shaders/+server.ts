@@ -5,7 +5,6 @@ import type { ShadersVisiblityOptions, TypedPocketBase } from '#lib/pocketbase-t
 import {
 	type PersistedShaderChannel,
 	type ShaderContentDocument,
-	buildShaderContentDocument,
 	deserializeShaderContent,
 	extractStoredAssetKeys,
 	isRecord,
@@ -133,7 +132,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return copiedKey ? { ...channel, key: copiedKey, url: buildShaderAssetUrl(copiedKey) } : channel;
 	});
 
-	const content = buildShaderContentDocument(body.content.buffers, channels);
+	const content: ShaderContentDocument = { ...body.content, channels };
 	const payload = {
 		content,
 		name: body.name,

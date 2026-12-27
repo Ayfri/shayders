@@ -1,4 +1,6 @@
 import { UNIFORM_DOCS } from '#lib/glsl/builtins.js';
+import { WGSL_INPUTS } from '#lib/wgsl/inputs.js';
+import type { ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
@@ -46,9 +48,14 @@ export function addUniformLine(code: string, name: string, type: string): string
 }
 
 /** Lists every known uniform sorted by name, live values are looked up separately so this only reruns on code edits. */
-export function buildUniformCatalog(buffers: ShaderBuffer[], code: string): UniformDescriptor[] {
-	const catalog: UniformDescriptor[] = [...UNIFORM_CATALOG_BASE];
+export function buildUniformCatalog(buffers: ShaderBuffer[], code: string, language: ShaderLanguage): UniformDescriptor[] {
 	const userBuffers = buffers.filter((buffer) => buffer.id !== 'common' && buffer.id !== 'image');
+	if (language === 'wgsl') {
+		const missing = new Set<string>(BUFFER_UNIFORM_NAMES.slice(userBuffers.length));
+		return Object.entries(WGSL_INPUTS).filter(([name]) => !missing.has(name)).map(([name, input]) => ({ ...input, name })).sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	const catalog: UniformDescriptor[] = [...UNIFORM_CATALOG_BASE];
 	const knownNames = new Set<string>(catalog.map(({ name }) => name));
 
 	userBuffers.forEach((buffer, index) => {

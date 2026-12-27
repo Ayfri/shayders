@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
+	import { GRAPHICS_APIS, graphicsApiOf } from '#features/shaders/model/graphics-api.js';
 	import ShaderEditorPage from '#features/shaders/editor/ShaderEditorPage.svelte';
 	import SeoHead from '#components/SeoHead.svelte';
 	import { buildSiteUrl, getShaderPath, getUserProfilePath, SITE_NAME, SITE_URL, truncateText } from '#lib/site.js';
@@ -23,8 +23,8 @@
 	{const url = $derived(buildSiteUrl(getShaderPath(shader.id)))}
 	{const authorUrl = $derived(buildSiteUrl(getUserProfilePath(shader.authorId)))}
 	{const source = $derived(shader.buffers.map((buffer) => `// ${buffer.label}\n${buffer.code}`).join('\n\n'))}
-	{const webgl2 = $derived(needsWebGL2(shader.buffers))}
-	{const description = $derived(truncateText(shader.description) || `${shader.name}, a GLSL fragment shader by ${shader.authorName} with a live WebGL preview on ${SITE_NAME}.`)}
+	{const api = $derived(graphicsApiOf(shader.language, shader.buffers))}
+	{const description = $derived(truncateText(shader.description) || `${shader.name}, a ${shader.language.toUpperCase()} shader by ${shader.authorName} with a live ${api === 'webgpu' ? 'WebGPU' : 'WebGL'} preview on ${SITE_NAME}.`)}
 	<SeoHead
 		title="{shader.name} by {shader.authorName} - {SITE_NAME}"
 		{description}
@@ -43,8 +43,8 @@
 				description,
 				isPartOf: { '@id': `${SITE_URL}/#website` },
 				name: shader.name,
-				programmingLanguage: { '@type': 'ComputerLanguage', name: webgl2 ? 'GLSL ES 3.00' : 'GLSL ES 1.00' },
-				runtimePlatform: webgl2 ? 'WebGL 2' : 'WebGL',
+				programmingLanguage: { '@type': 'ComputerLanguage', name: { webgl: 'GLSL ES 1.00', webgl2: 'GLSL ES 3.00', webgpu: 'WGSL' }[api] },
+				runtimePlatform: GRAPHICS_APIS[api].label,
 				text: source.slice(0, MAX_INDEXED_SOURCE_LENGTH),
 				url,
 			},
@@ -77,6 +77,7 @@
 			initialVisiblity={shader.visiblity}
 			initialBuffers={shader.buffers}
 			initialChannels={shader.channels}
+			initialLanguage={shader.language}
 			viewOnly={!data.isOwner}
 			authorId={data.isOwner ? undefined : shader.authorId}
 			authorName={data.isOwner ? undefined : shader.authorName}

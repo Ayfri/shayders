@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { ClientResponseError } from 'pocketbase';
 import { getAvatarUrl } from '#lib/pocketbase.js';
 import { readAssetStorage } from '#lib/server/shader-assets.js';
-import { countStoredAssets, deserializeShaderContent, hydrateChannels, sumStoredAssetBytes } from '#features/shaders/model/shader-content.js';
+import { countStoredAssets, hydrateShaderContent, sumStoredAssetBytes } from '#features/shaders/model/shader-content.js';
 import { getShaderListSort, normalizeShaderSort } from '#features/shaders/model/shader-list.js';
 import type { PageServerLoad } from './$types';
 
@@ -56,8 +56,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			created: shader.created,
 			visiblity: shader.visiblity ?? 'public',
 			mediaCount: countStoredAssets(shader.content),
-			buffers: deserializeShaderContent(shader.content).buffers,
-			channels: hydrateChannels(shader.content),
+			...hydrateShaderContent(shader.content),
 		})),
 		storage,
 	};

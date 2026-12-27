@@ -5,7 +5,7 @@
 	import { convertFromShadertoy, isShadertoyShader } from '#features/shaders/model/shadertoy-converter.js';
 	import GlslEditor from '#features/shaders/editor/GlslEditor.svelte';
 	import BuiltinsPanel from '#features/shaders/editor/BuiltinsPanel.svelte';
-	import { declaresEs3 } from '#lib/glsl/version.js';
+	import { type GraphicsApi, graphicsApiOf, type ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 	import ChannelsPanel from '#features/shaders/editor/ChannelsPanel.svelte';
 	import EditorSettingsModal from '#features/shaders/editor/EditorSettingsModal.svelte';
 	import Button from '#components/ui/Button.svelte';
@@ -21,6 +21,7 @@
 	interface Props {
 		value: string;
 		errors?: string;
+		language: ShaderLanguage;
 		onPreview?: (bufferId: string, code: string) => void;
 		onRun?: () => void;
 		uniforms: UniformDescriptor[];
@@ -33,7 +34,7 @@
 		thumbnails?: Record<string, string>;
 		channels?: ChannelEntry[];
 		onTabChange?: (id: string) => void;
-		onAddBuffer?: () => void;
+		onAddBuffer?: (compute?: boolean) => void;
 		onAddCommon?: () => void;
 		onRemoveBuffer?: (id: string) => void;
 		onRenameBuffer?: (id: string, label: string) => void;
@@ -50,6 +51,7 @@
 	let {
 		value = $bindable(),
 		errors = '',
+		language,
 		onPreview,
 		onRun,
 		uniforms,
@@ -107,9 +109,12 @@
 	});
 	const hasCommon = $derived(buffers.some((buffer) => buffer.id === 'common'));
 	const canAddBuffer = $derived(canAddUserBuffer(buffers));
-	/** Common shares its GLSL version with every pass. */
-	const es3 = $derived(declaresEs3(value) || buffers.some((buffer) => (activeBufferId === 'common' || buffer.id === 'common') && declaresEs3(buffer.code)));
-	const isShadertoy = $derived(isShadertoyShader(value));
+	/** What the open buffer is written for, a WebGL 2 shader can still hold WebGL 1 passes. Common shares its version with all of them. */
+	const bufferApi = $derived.by<GraphicsApi>(() => {
+		const sharing = buffers.filter((buffer) => buffer.id !== activeBufferId && (activeBufferId === 'common' || buffer.id === 'common'));
+		return graphicsApiOf(language, [...sharing, { code: value, id: activeBufferId, label: '' }]);
+	});
+	const isShadertoy = $derived(language === 'glsl' && isShadertoyShader(value));
 	const showConvertModal = $derived(isShadertoy && !declinedConversions.has(activeBufferId));
 
 	/** Stacked viewers start with the code hidden so the shader gets the screen, switching layout applies that default again. */
@@ -303,7 +308,7 @@
 			{/if}
 
 			<button
-				onclick={onAddBuffer}
+				onclick={() => onAddBuffer?.()}
 				disabled={!canAddBuffer}
 				class="flex shrink-0 items-center gap-1 border-r border-border px-2 py-1 text-xs text-subtle transition-colors enabled:hover:bg-surface/50 enabled:hover:text-accent disabled:opacity-40 sm:gap-1.5 sm:px-3 sm:py-1.5"
 				title={canAddBuffer ? 'Add buffer' : `Up to ${BUFFER_UNIFORM_NAMES.length} buffers`}
@@ -311,6 +316,17 @@
 				<Plus size={12} />
 				<span>Buffer</span>
 			</button>
+			{#if language === 'wgsl'}
+				<button
+					onclick={() => onAddBuffer?.(true)}
+					disabled={!canAddBuffer}
+					class="flex shrink-0 items-center gap-1 border-r border-border px-2 py-1 text-xs text-subtle transition-colors enabled:hover:bg-surface/50 enabled:hover:text-accent disabled:opacity-40 sm:gap-1.5 sm:px-3 sm:py-1.5"
+					title={canAddBuffer ? 'Add a buffer filled by a compute shader' : `Up to ${BUFFER_UNIFORM_NAMES.length} buffers`}
+				>
+					<Plus size={12} />
+					<span>Compute</span>
+				</button>
+			{/if}
 		</div>
 
 		<div class="@container shrink-0 border-b border-border bg-panel">
@@ -369,8 +385,8 @@
 		{#if channelsOpen}
 			<ChannelsPanel {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
-		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {onPreview} {onRun} onBufferFocus={onTabChange} />
-		<BuiltinsPanel {es3} {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
+		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onPreview} {onRun} onBufferFocus={onTabChange} />
+		<BuiltinsPanel es3={bufferApi === 'webgl2'} {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
 	</div>
 {/if}
 

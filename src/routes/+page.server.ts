@@ -1,7 +1,7 @@
 import { createPocketBase } from '#lib/pocketbase.js';
 import type { ShadersResponse, UsersResponse } from '#lib/pocketbase-types.js';
 import { getShaderListSort, normalizeShaderSort } from '#features/shaders/model/shader-list.js';
-import { deserializeShaderContent, hydrateChannels } from '#features/shaders/model/shader-content.js';
+import { hydrateShaderContent } from '#features/shaders/model/shader-content.js';
 import type { PageServerLoad } from './$types.js';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -24,8 +24,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				name: shader.name,
 				description: shader.description ?? '',
 				created: shader.created,
-				buffers: deserializeShaderContent(shader.content).buffers,
-				channels: hydrateChannels(shader.content),
+				...hydrateShaderContent(shader.content),
 				authorId: shader.user_id,
 				authorName: shader.expand?.user_id?.name || 'Unknown',
 			})),

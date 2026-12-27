@@ -1,4 +1,5 @@
 import { buildShaderAssetUrl } from '../assets/shader-asset-url';
+import type { ShaderLanguage } from './graphics-api.js';
 
 export interface ShaderBuffer {
 	id: string;
@@ -64,6 +65,15 @@ export interface ShaderContentDocument {
 	version: 2;
 	buffers: ShaderBuffer[];
 	channels: PersistedShaderChannel[];
+	/** Shaders stored without one are GLSL. */
+	language: ShaderLanguage;
+}
+
+/** Everything needed to draw a shader. */
+export interface ShaderSource {
+	buffers: ShaderBuffer[];
+	channels: ChannelEntry[];
+	language: ShaderLanguage;
 }
 
 export interface StoredShaderAsset {
@@ -189,21 +199,7 @@ export function createEmptyChannels(): ChannelEntry[] {
 	}));
 }
 
-export function buildShaderContentDocument(
-	buffers: ShaderBuffer[],
-	channels: PersistedShaderChannel[]
-): ShaderContentDocument {
-	return {
-		version: 2,
-		buffers,
-		channels,
-	};
-}
-
-export function serializeShaderContent(
-	buffers: ShaderBuffer[],
-	channels: ChannelEntry[]
-): ShaderContentDocument {
+export function serializeShaderContent({ buffers, channels, language }: ShaderSource): ShaderContentDocument {
 	const persistedChannels = channels.flatMap<PersistedShaderChannel>((channel) => {
 		if (channel.type === 'buffer' && channel.bufferId) {
 			return [{
@@ -254,7 +250,7 @@ export function serializeShaderContent(
 		return [];
 	});
 
-	return buildShaderContentDocument(buffers, persistedChannels);
+	return { version: 2, buffers, channels: persistedChannels, language };
 }
 
 export function deserializeShaderContent(content: unknown): ShaderContentDocument {
@@ -268,13 +264,19 @@ export function deserializeShaderContent(content: unknown): ShaderContentDocumen
 		? content.channels.map(toStoredChannel).filter((entry): entry is PersistedShaderChannel => entry !== null)
 		: [];
 
-	/** One channel per slot, the last entry wins like it does in `hydrateChannels`. */
-	return buildShaderContentDocument(buffers, [...new Map(channels.map((channel) => [channel.id, channel])).values()]);
+	/** One channel per slot, the last entry wins like it does in `hydrateShaderContent`. */
+	return {
+		version: 2,
+		buffers,
+		channels: [...new Map(channels.map((channel) => [channel.id, channel])).values()],
+		language: isRecord(content) && content.language === 'wgsl' ? 'wgsl' : 'glsl',
+	};
 }
 
-export function hydrateChannels(content: unknown): ChannelEntry[] {
+export function hydrateShaderContent(content: unknown): ShaderSource {
+	const stored = deserializeShaderContent(content);
 	const channels = createEmptyChannels();
-	for (const entry of deserializeShaderContent(content).channels) {
+	for (const entry of stored.channels) {
 		if (entry.type === 'buffer') {
 			channels[entry.id] = {
 				...channels[entry.id],
@@ -319,7 +321,7 @@ export function hydrateChannels(content: unknown): ChannelEntry[] {
 		};
 	}
 
-	return channels;
+	return { buffers: stored.buffers, channels, language: stored.language };
 }
 
 export function extractStoredAssets(content: unknown): StoredShaderAsset[] {

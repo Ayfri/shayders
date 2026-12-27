@@ -3,26 +3,31 @@
 	import { page } from '$app/state';
 	import { auth } from '#features/auth/auth-client.svelte.js';
 	import { CanvasRecorder } from '#features/shaders/canvas/canvas-capture.svelte.js';
+	import { GRAPHICS_APIS, type GraphicsApi } from '#features/shaders/model/graphics-api.js';
 	import { SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 	import { getUserProfilePath } from '#lib/site.js';
 
+	const APIS = Object.keys(GRAPHICS_APIS) as GraphicsApi[];
+
 	interface Props {
+		api: GraphicsApi;
 		authorId?: string;
 		authorName?: string;
 		buildTime: number;
 		canRecordVideo?: boolean;
 		captureScreenshot: () => void;
 		isSavingLocally?: boolean;
+		onApiChange: (api: GraphicsApi) => void;
 		onFork?: () => void;
 		onOpenInfo: () => void;
 		recorder: CanvasRecorder;
 		toggleRecording: () => void;
 		viewOnly?: boolean;
-		webgl2: boolean;
 	}
 
 	let {
+		api,
 		authorId,
 		authorName,
 		buildTime,
@@ -30,11 +35,11 @@
 		captureScreenshot,
 		isSavingLocally = false,
 		recorder,
+		onApiChange,
 		onFork,
 		onOpenInfo,
 		toggleRecording,
 		viewOnly = false,
-		webgl2,
 	}: Props = $props();
 
 	const shaderState = getShaderState();
@@ -51,15 +56,27 @@
 	});
 </script>
 
-<!-- Labels follow the width of the bar and not of the window, the code panel takes half of it on desktop. -->
+<!-- Labels follow the width of the bar and not of the window, the code panel takes half of it on desktop. The shader name comes before all of them. -->
 <div class="@container shrink-0 border-b border-border bg-panel text-xs text-muted">
 	<div class="flex items-center gap-2 px-2 py-1 @2xl:gap-3 @2xl:px-3 @2xl:py-2">
 		<span class={['size-3 shrink-0 rounded-full', recorder.isRecording ? 'bg-red-400 shadow-[0_0_0_4px_rgb(248_113_113/0.12)]' : 'bg-green-400']}></span>
-		<span class="hidden shrink-0 font-medium tracking-wider @3xl:inline">Preview</span>
-		{#if webgl2}
-			<span class="shrink-0 rounded bg-accent/15 px-1.5 py-0.5 font-medium text-accent-light" title="This shader starts with #version 300 es, so it runs on WebGL 2">WebGL 2</span>
-		{/if}
-		<span class="hidden shrink-0 @md:inline"><span class="hidden @3xl:inline">Build: </span>{buildTime.toFixed(2)}ms</span>
+		<fieldset class="flex shrink-0 overflow-hidden rounded border border-border bg-surface/70" disabled={recorder.isRecording}>
+			<legend class="sr-only">Graphics API</legend>
+			{#each APIS as id (id)}
+				{const { label, shortLabel, title } = GRAPHICS_APIS[id]}
+				<label
+					{title}
+					class={[
+						'relative flex cursor-pointer items-center px-1.5 py-0.5 font-medium whitespace-nowrap transition-colors has-focus-visible:ring-1 has-focus-visible:ring-accent has-focus-visible:ring-inset has-disabled:cursor-default pointer-coarse:min-h-8',
+						api === id ? 'bg-accent/15 text-accent-light' : 'text-subtle hover:text-foreground',
+					]}
+				>
+					<input type="radio" name="graphics-api" value={id} checked={api === id} onchange={() => onApiChange(id)} aria-label={label} class="sr-only" />
+					<span class="@2xl:hidden">{shortLabel}</span><span class="hidden @2xl:inline">{label}</span>
+				</label>
+			{/each}
+		</fieldset>
+		<span class="hidden shrink-0 @2xl:inline" title="Time taken to compile the shader"><span class="hidden @5xl:inline">Build:&nbsp;</span>{buildTime.toFixed(2)}ms</span>
 
 		<div class="ml-auto flex min-w-0 items-center gap-2">
 			{#if isSavingLocally}
@@ -75,7 +92,7 @@
 				aria-label="Capture screenshot"
 			>
 				<Camera size={11} />
-				<span class="hidden @3xl:inline">Screenshot</span>
+				<span class="hidden @5xl:inline">Screenshot</span>
 			</button>
 
 			<button
@@ -95,17 +112,17 @@
 					<span class="font-mono text-10">{formatDuration(recorder.elapsedMs)}<span class="hidden @2xl:inline">&nbsp;/ {formatDuration(CanvasRecorder.limitMs)}</span></span>
 				{:else}
 					<Circle size={11} />
-					<span class="hidden @3xl:inline">Record</span>
+					<span class="hidden @5xl:inline">Record</span>
 				{/if}
 			</button>
 
 			<div class="flex min-w-0 items-center gap-1">
 				{#if authorId && authorName}
-					<a href={getUserProfilePath(authorId)} class="min-w-0 max-w-32 truncate transition-colors hover:text-foreground" title={authorName}>{authorName}</a>
-					<span>/</span>
+					<a href={getUserProfilePath(authorId)} class="hidden max-w-32 min-w-0 shrink-[4] truncate transition-colors hover:text-foreground @md:inline" title={authorName}>{authorName}</a>
+					<span class="hidden @md:inline">/</span>
 				{/if}
 				{#if viewOnly}
-					<span class="min-w-0 max-w-40 truncate font-semibold text-foreground" title={shaderState.name}>{shaderState.name || 'Untitled Shader'}</span>
+					<span class="max-w-64 min-w-0 truncate font-semibold text-foreground" title={shaderState.name}>{shaderState.name || 'Untitled Shader'}</span>
 				{:else}
 					<input
 						type="text"
@@ -125,7 +142,7 @@
 				aria-label="Shader info"
 			>
 				<Info size={11} />
-				<span class="hidden @3xl:inline">Info</span>
+				<span class="hidden @5xl:inline">Info</span>
 			</button>
 
 			{#if auth.isLoggedIn}
@@ -143,9 +160,10 @@
 					href="/login?redirect={encodeURIComponent(page.url.pathname)}"
 					class="flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-muted transition-colors hover:text-foreground pointer-coarse:min-h-8"
 					title="Log in to fork this shader into your account"
+					aria-label="Log in to fork"
 				>
 					<GitFork size={11} />
-					<span><span class="hidden @3xl:inline">Log in to fork</span><span class="@3xl:hidden">Fork</span></span>
+					<span class="hidden @md:inline @5xl:hidden">Fork</span><span class="hidden @5xl:inline">Log in to fork</span>
 				</a>
 			{/if}
 		</div>

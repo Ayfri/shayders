@@ -1,4 +1,4 @@
-import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
+import type { ShaderSource } from '#features/shaders/model/shader-content.js';
 import { SITE_SEARCH_PATH } from '#lib/site.js';
 
 export const SEARCH_PAGE_SHADER_LIMIT = 24;
@@ -8,11 +8,9 @@ export const SEARCH_PREVIEW_SHADER_LIMIT = 4;
 export const SEARCH_PREVIEW_USER_LIMIT = 4;
 export const SEARCH_QUERY_MAX_LENGTH = 64;
 
-export interface SearchShaderMatch {
+export interface SearchShaderMatch extends ShaderSource {
 	authorName: string;
 	authorProfilePath: string;
-	buffers: ShaderBuffer[];
-	channels: ChannelEntry[];
 	created: string;
 	description: string;
 	id: string;
