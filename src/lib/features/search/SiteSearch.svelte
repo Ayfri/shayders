@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { CodeXml, CornerDownLeft, LoaderCircle, Search } from '@lucide/svelte';
 	import UserAvatar from '#components/ui/UserAvatar.svelte';
@@ -24,7 +24,7 @@
 	/** Kept while the next query loads, so the list updates in place instead of flashing a spinner on every keystroke. */
 	let results = $state.raw<SiteSearchResults | null>(null);
 
-	let blurTimeout = 0;
+	let input: HTMLInputElement;
 
 	const normalizedQuery = $derived(normalizeSearchQuery(query));
 	const showDropdown = $derived(
@@ -75,21 +75,19 @@
 		};
 	});
 
-	function setFocused(focused: boolean) {
-		window.clearTimeout(blurTimeout);
-		/** Blur waits a bit so a click on a result lands before the dropdown unmounts. */
-		if (focused) isFocused = true;
-		else blurTimeout = window.setTimeout(() => (isFocused = false), 120);
-	}
+	/** Opening a result keeps the focus in the input, so the blur alone would leave the dropdown over the new page. */
+	afterNavigate(() => (isFocused = false));
 
-	function closeDropdown() {
-		window.clearTimeout(blurTimeout);
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape') return;
+		/** From a result, the focus goes back to the input before the results unmount. */
+		input.focus();
 		isFocused = false;
 	}
 
 	function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		closeDropdown();
+		isFocused = false;
 		goto(buildSearchHref(query));
 	}
 </script>
@@ -100,21 +98,27 @@
 
 {#snippet highlighted(text: string)}<SearchHighlight query={normalizedQuery} {text} />{/snippet}
 
-<div class="relative">
+<div
+	role="presentation"
+	onfocusout={({ currentTarget, relatedTarget }) => {
+		if (!currentTarget.contains(relatedTarget as Node | null)) isFocused = false;
+	}}
+	onkeydown={handleKeydown}
+	class="relative"
+>
 	<form
 		onsubmit={handleSubmit}
 		class="group flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/90 px-2.5 py-1.5 transition-colors focus-within:border-accent/50"
 	>
 		<Search size={14} class="shrink-0 text-muted transition-colors group-focus-within:text-accent" />
 		<input
+			bind:this={input}
 			type="search"
 			bind:value={query}
 			placeholder="Search shaders or creators"
 			aria-label="Search shaders or creators"
 			class="min-w-0 flex-1 bg-transparent text-13 text-foreground outline-none placeholder:text-subtle"
-			onfocus={() => setFocused(true)}
-			onblur={() => setFocused(false)}
-			onkeydown={(event) => event.key === 'Escape' && closeDropdown()}
+			onfocus={() => (isFocused = true)}
 		/>
 
 		{#if isLoading}
@@ -123,7 +127,12 @@
 	</form>
 
 	{#if showDropdown}
-		<div class="absolute inset-x-0 top-[calc(100%+0.35rem)] z-40 overflow-hidden rounded-xl border border-border bg-surface shadow-2xl shadow-black/50">
+		<!-- Canceling `mousedown` keeps the focus in the input while a result is pressed, canceling `pointerdown` would not. -->
+		<div
+			role="presentation"
+			onmousedown={(event) => event.preventDefault()}
+			class="absolute inset-x-0 top-[calc(100%+0.35rem)] z-40 overflow-hidden rounded-xl border border-border bg-surface shadow-2xl shadow-black/50"
+		>
 			{#if error}
 				<div class="p-3 text-sm text-red-300">{error}</div>
 			{:else if results && (results.shaders.length > 0 || results.users.length > 0)}
@@ -131,7 +140,7 @@
 					{#if results.shaders.length > 0}
 						{@render groupTitle('Shaders')}
 						{#each results.shaders as shader (shader.id)}
-							<a href={getShaderPath(shader.id)} class="mx-1 grid grid-cols-[64px_1fr] items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-panel">
+							<a href={getShaderPath(shader.id)} class="mx-1 grid grid-cols-[64px_1fr] items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-panel focus-visible:bg-panel">
 								<div class="aspect-video overflow-hidden rounded-md border border-border bg-black">
 									{#if shader.buffers.length > 0}
 										<ShaderPreview buffers={shader.buffers} channels={shader.channels} name={shader.name} />
@@ -152,7 +161,7 @@
 					{#if results.users.length > 0}
 						{@render groupTitle('Creators')}
 						{#each results.users as user (user.id)}
-							<a href={user.profilePath} class="mx-1 flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-panel">
+							<a href={user.profilePath} class="mx-1 flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-panel focus-visible:bg-panel">
 								<UserAvatar src={user.avatarUrl} size={6} />
 								<p class="min-w-0 truncate text-13 font-medium text-foreground">{@render highlighted(user.displayName)}</p>
 							</a>
@@ -162,7 +171,7 @@
 
 				<a
 					href={buildSearchHref(query)}
-					class="flex items-center justify-between border-t border-border px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-panel"
+					class="flex items-center justify-between border-t border-border px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-panel focus-visible:bg-panel"
 				>
 					<span>View all results</span>
 					<kbd class="inline-flex items-center gap-1 rounded border border-border bg-panel px-1.5 py-0.5 font-mono text-10 text-muted">
@@ -175,7 +184,7 @@
 					<span>Searching…</span>
 				</div>
 			{:else}
-				<div class="p-3 text-sm text-muted">No results for "{normalizedQuery}".</div>
+				<div class="p-3 text-sm text-muted wrap-anywhere">No results for "{normalizedQuery}".</div>
 			{/if}
 		</div>
 	{/if}

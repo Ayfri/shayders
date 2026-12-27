@@ -46,7 +46,7 @@
 		<div class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_80%_100%_at_50%_0%,--alpha(var(--color-accent)/14%),transparent_70%)]"></div>
 
 		<div class="mx-auto max-w-3xl px-6 pb-10 pt-14 text-center lg:pt-20">
-			<h1 class="text-3xl font-bold tracking-tight text-white sm:text-5xl">
+			<h1 class="text-3xl font-bold tracking-tight text-white wrap-anywhere sm:text-5xl">
 				{#if data.hasQuery}Results for <span class="text-accent-light">"{data.query}"</span>{:else}Find shaders and creators{/if}
 			</h1>
 			<p class="mx-auto mt-4 max-w-xl text-sm leading-6 text-muted sm:text-base">
