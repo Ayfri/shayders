@@ -1,6 +1,10 @@
 import { browser } from '$app/env';
 import type { editor } from 'monaco-editor/editor';
 
+export type RenderQuality = 'sharp' | 'normal' | 'reduced' | 'half';
+
+export const RENDER_QUALITIES: [value: RenderQuality, label: string][] = [['sharp', 'Sharp'], ['normal', 'Normal'], ['reduced', '75%'], ['half', '50%']];
+
 export interface EditorSettingsData {
 	// Appearance
 	fontFamily: string;
@@ -8,6 +12,8 @@ export interface EditorSettingsData {
 	lineHeight: number;
 	// Tabs
 	bufferPreviews: boolean;
+	// Preview
+	renderQuality: RenderQuality;
 	// Display
 	bracketPairColorization: boolean;
 	folding: boolean;
@@ -44,6 +50,8 @@ export const EDITOR_DEFAULTS = {
 	lineHeight: 22,
 	// Tabs
 	bufferPreviews: true,
+	// Preview
+	renderQuality: 'normal',
 	// Display
 	bracketPairColorization: true,
 	folding: true,
@@ -97,6 +105,11 @@ if (browser) {
 			}
 		});
 	});
+}
+
+/** Canvas pixels per CSS pixel, `sharp` draws every physical pixel of the screen. */
+export function renderPixelRatio(quality: RenderQuality): number {
+	return { half: 0.5, normal: 1, reduced: 0.75, sharp: devicePixelRatio }[quality];
 }
 
 export function resetEditorSettings(): void {

@@ -3,27 +3,33 @@ import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-
 import { ChannelTextureManager } from './channel-textures.js';
 import {
 	attachPingPong,
+	type BufferFormat,
 	buildLocs,
 	buildProgram,
 	createFbo,
 	createQuadBuffer,
 	enableShaderExtensions,
-	FLOAT_TEXTURE_TYPE,
 	type InternalBufState,
 	listUserBufferIds,
+	pickBufferFormat,
 	type ProgramLocs,
 	renderPasses,
 	resizeBufferTextures,
-	UNSIGNED_BYTE_TEXTURE_TYPE,
 } from './gl-utils.js';
 import { analyzeLiterals, LITERAL_UNIFORM, type LiteralLayout } from './literal-layout.js';
 import { ProgramCompiler } from './program-compiler.js';
+import { buildPassSource, needsWebGL2 } from './shader-source.js';
 
 interface RuntimeOptions {
 	getBuffers: () => ShaderBuffer[];
 	getCanvas: () => HTMLCanvasElement | null;
 	getChannels: () => ChannelEntry[];
 	getBufferPreviewsEnabled: () => boolean;
+	/** Canvas pixels per CSS pixel. */
+	getPixelRatio: () => number;
+	isRecording: () => boolean;
+	/** The code switched between WebGL 1 and 2, a canvas keeps its first context forever so it needs a new one. */
+	onContextChange: () => void;
 	onWebcamError: () => void;
 	updateBuildTime: (value: number) => void;
 	updateError: (value: string) => void;
@@ -80,14 +86,16 @@ export class ShaderCanvasRuntime {
 	private thumbLocSize: WebGLUniformLocation | null = null;
 	private thumbProgram: WebGLProgram | null = null;
 	private thumbTexture: WebGLTexture | null = null;
+	/** Something other than time changed the picture since the last draw. */
+	private dirty = true;
 	private fboHeight = 0;
-	private fboTexType = UNSIGNED_BYTE_TEXTURE_TYPE;
 	private fboWidth = 0;
 	private gl: WebGLRenderingContext | null = null;
 	private lastFrameTime = 0;
 	private lastThumbTime = 0;
 	private lastUniformReadoutTime = 0;
 	private frameCount = 0;
+	private format: BufferFormat | null = null;
 	private fps = 0;
 	private readonly thumbnailCache: Record<string, string> = {};
 	private thumbnailGenerationPending = false;
@@ -97,14 +105,16 @@ export class ShaderCanvasRuntime {
 	private resizeObserver: ResizeObserver | null = null;
 	private startTime = Date.now();
 	private isMouseDown = false;
+	/** Position from 0 to 1, so it stays right when the render quality changes. */
 	private mouseX = 0;
 	private mouseY = 0;
+	private webgl2 = false;
 
 	public constructor(private readonly options: RuntimeOptions) {
 		this.channelTextures = new ChannelTextureManager(
 			() => this.options.getChannels(),
 			() => this.gl,
-			{ onWebcamError: () => this.options.onWebcamError() },
+			{ onTextureLoad: () => (this.dirty = true), onWebcamError: () => this.options.onWebcamError() },
 		);
 	}
 
@@ -130,6 +140,9 @@ export class ShaderCanvasRuntime {
 		if (!this.gl) return;
 		if (this.quadBuffer) this.gl.deleteBuffer(this.quadBuffer);
 		this.quadBuffer = null;
+		/** Browsers cap live contexts, one waiting for garbage collection still counts. */
+		this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+		this.gl = null;
 	}
 
 	/**
@@ -145,24 +158,21 @@ export class ShaderCanvasRuntime {
 	}
 
 	public mount(canvas: HTMLCanvasElement): void {
-		this.gl = canvas.getContext('webgl', {
+		this.webgl2 = needsWebGL2(this.options.getBuffers());
+		this.gl = canvas.getContext(this.webgl2 ? 'webgl2' : 'webgl', {
 			alpha: false,
 			antialias: false,
 			depth: false,
 			powerPreference: 'high-performance',
 			preserveDrawingBuffer: false,
 			stencil: false,
-		});
+		}) as WebGLRenderingContext | null;
 		if (!this.gl) {
-			this.options.updateError('WebGL is not available, turn on hardware acceleration in your browser settings to see the preview.');
+			this.options.updateError(`${this.webgl2 ? 'WebGL 2, which this shader needs,' : 'WebGL'} is not available, turn on hardware acceleration in your browser settings to see the preview.`);
 			return;
 		}
 
 		enableShaderExtensions(this.gl);
-		if (this.gl.getExtension('OES_texture_float')) {
-			this.gl.getExtension('OES_texture_float_linear');
-			this.fboTexType = FLOAT_TEXTURE_TYPE;
-		}
 		this.compiler = new ProgramCompiler(this.gl);
 		this.literalBudget = this.gl.getParameter(this.gl.MAX_FRAGMENT_UNIFORM_VECTORS) - RESERVED_UNIFORM_VECTORS;
 
@@ -179,8 +189,19 @@ export class ShaderCanvasRuntime {
 	 */
 	public run(resetTime = true, buffers = this.options.getBuffers()): void {
 		if (!this.gl || !this.compiler) return;
+		if (needsWebGL2(buffers) !== this.webgl2) {
+			this.options.onContextChange();
+			return;
+		}
 
 		cancelAnimationFrame(this.animationId);
+		this.dirty = true;
+		const format = pickBufferFormat(this.gl, buffers);
+		if (format.type !== this.format?.type) {
+			this.format = format;
+			this.fboHeight = 0;
+			this.fboWidth = 0;
+		}
 		if (resetTime) {
 			this.startTime = Date.now();
 			this.frameCount = 0;
@@ -197,7 +218,7 @@ export class ShaderCanvasRuntime {
 		for (const id of renderOrder) {
 			const buffer = buffers.find((candidate) => candidate.id === id);
 			if (!buffer) continue;
-			const source = sourceOf(buffers, buffer);
+			const source = buildPassSource(buffers, buffer);
 			const pass = this.passes.get(id) ?? this.createPass(id);
 			pass.latestSource = source;
 			if (pass.compiling) pass.queuedSource = source;
@@ -223,7 +244,7 @@ export class ShaderCanvasRuntime {
 				hot = false;
 				continue;
 			}
-			const source = sourceOf(buffers, buffer);
+			const source = buildPassSource(buffers, buffer);
 			const previous = pass.latestSource;
 			pass.latestSource = source;
 			if (source === pass.shownSource) {
@@ -240,16 +261,20 @@ export class ShaderCanvasRuntime {
 		return hot;
 	}
 
+	/** @param position from 0 to 1, starting at the bottom-left corner. */
 	public setMouse(position: { x: number; y: number }): void {
+		this.dirty = true;
 		this.mouseX = position.x;
 		this.mouseY = position.y;
 	}
 
 	public setMouseDown(value: boolean): void {
+		this.dirty = true;
 		this.isMouseDown = value;
 	}
 
 	public syncChannels(): void {
+		this.dirty = true;
 		if (this.gl) this.channelTextures.sync();
 	}
 
@@ -343,8 +368,8 @@ export class ShaderCanvasRuntime {
 			texture: [null, null],
 		};
 		const canvas = this.options.getCanvas();
-		if (this.gl && id !== 'image') {
-			attachPingPong(this.gl, pass, this.fboWidth || (canvas?.width ?? 800), this.fboHeight || (canvas?.height ?? 600), this.fboTexType);
+		if (this.gl && this.format && id !== 'image') {
+			attachPingPong(this.gl, pass, this.fboWidth || (canvas?.width ?? 800), this.fboHeight || (canvas?.height ?? 600), this.format);
 		}
 		this.passes.set(id, pass);
 		return pass;
@@ -373,6 +398,7 @@ export class ShaderCanvasRuntime {
 	}
 
 	private show(pass: Pass, compiled: { locs: ProgramLocs; program: WebGLProgram }, source: string, seq: number): void {
+		this.dirty = true;
 		pass.program = compiled.program;
 		pass.locs = compiled.locs;
 		pass.shownSource = source;
@@ -432,7 +458,7 @@ export class ShaderCanvasRuntime {
 	private setupThumbPass(): void {
 		if (!this.gl || this.thumbFbo) return;
 
-		const fbo = createFbo(this.gl, THUMB_MAX_SIZE, THUMB_MAX_SIZE * BUFFER_UNIFORM_NAMES.length, UNSIGNED_BYTE_TEXTURE_TYPE);
+		const fbo = createFbo(this.gl, THUMB_MAX_SIZE, THUMB_MAX_SIZE * BUFFER_UNIFORM_NAMES.length, { internalFormat: this.gl.RGBA, type: this.gl.UNSIGNED_BYTE });
 		if (!fbo) return;
 		this.thumbFbo = fbo.fbo;
 		this.thumbTexture = fbo.texture;
@@ -472,12 +498,12 @@ void main() {
 	}
 
 	private ensureFboSize(width: number, height: number): void {
-		if (!this.gl || (this.fboWidth === width && this.fboHeight === height)) return;
-		/** A zero width is how `run(resetTime)` asks for cleared buffers, any other change is a live resize that keeps their content. */
+		if (!this.gl || !this.format || (this.fboWidth === width && this.fboHeight === height)) return;
+		/** A zero width is how `run` asks for cleared buffers, any other change is a live resize that keeps their content. */
 		const preserve = this.fboWidth > 0;
 		this.fboHeight = height;
 		this.fboWidth = width;
-		resizeBufferTextures(this.gl, this.passes, width, height, this.fboTexType, preserve);
+		resizeBufferTextures(this.gl, this.passes, width, height, this.format, preserve);
 	}
 
 	private renderFrame(): void {
@@ -496,6 +522,8 @@ void main() {
 		this.frameCount += 1;
 		if (deltaTime > 0) this.fps = this.fps * 0.9 + (1 / deltaTime) * 0.1;
 
+		const mouseX = this.mouseX * width;
+		const mouseY = this.mouseY * height;
 		const now = new Date();
 		const userOrder = listUserBufferIds(this.options.getBuffers());
 		if (currentTime - this.lastUniformReadoutTime >= UNIFORM_READOUT_INTERVAL_MS) {
@@ -506,25 +534,28 @@ void main() {
 				uDeltaTime: `${(deltaTime * 1000).toFixed(2)}ms`,
 				uFrameCount: this.frameCount.toString(),
 				uFrameRate: `${this.fps.toFixed(1)} fps`,
-				uMouse: `${this.mouseX.toFixed(0)}, ${this.mouseY.toFixed(0)}, ${this.isMouseDown ? 1 : 0}`,
+				uMouse: `${mouseX.toFixed(0)}, ${mouseY.toFixed(0)}, ${this.isMouseDown ? 1 : 0}`,
 				uResolution: `${width} × ${height}`,
 				uTime: `${elapsed.toFixed(2)}s`,
 			});
 		}
 
-		this.channelTextures.uploadVideoFrames();
-		renderPasses(this.gl, this.passes, userOrder, this.channelTextures, this.quadBuffer, {
-			deltaTime,
-			elapsed,
-			fps: this.fps,
-			frameCount: this.frameCount,
-			height,
-			isMouseDown: this.isMouseDown,
-			mouseX: this.mouseX,
-			mouseY: this.mouseY,
-			now,
-			width,
-		});
+		const newVideoFrame = this.channelTextures.uploadVideoFrames();
+		if (this.dirty || newVideoFrame || this.frameCaptures.length > 0 || this.isAnimated(userOrder)) {
+			this.dirty = false;
+			renderPasses(this.gl, this.passes, userOrder, this.channelTextures, this.quadBuffer, {
+				deltaTime,
+				elapsed,
+				fps: this.fps,
+				frameCount: this.frameCount,
+				height,
+				isMouseDown: this.isMouseDown,
+				mouseX,
+				mouseY,
+				now,
+				width,
+			});
+		}
 		for (const capture of this.frameCaptures.splice(0)) capture();
 
 		if (currentTime - this.lastThumbTime > THUMBNAIL_CAPTURE_INTERVAL_MS) {
@@ -535,23 +566,30 @@ void main() {
 		this.animationId = requestAnimationFrame(() => this.renderFrame());
 	}
 
-	private syncCanvasSize(): void {
+	/**
+	 * A picture that can't change stays on the canvas without being drawn again. Uniforms the shader never reads have no location.
+	 * Buffers may feed on their own past, and a recording only gets the frames that are drawn.
+	 */
+	private isAnimated(userOrder: string[]): boolean {
+		if (userOrder.length > 0 || this.options.isRecording()) return true;
+		const locs = this.passes.get('image')?.locs;
+		return !!locs && [locs.uDate, locs.uDeltaTime, locs.uFrameCount, locs.uFrameRate, locs.uTime].some(Boolean);
+	}
+
+	public syncCanvasSize(): void {
 		const canvas = this.options.getCanvas();
 		if (!canvas) return;
-		const width = canvas.offsetWidth;
-		const height = canvas.offsetHeight;
+		const pixelRatio = this.options.getPixelRatio();
+		const width = Math.round(canvas.offsetWidth * pixelRatio);
+		const height = Math.round(canvas.offsetHeight * pixelRatio);
 		if (width > 0 && height > 0 && (canvas.width !== width || canvas.height !== height)) {
 			canvas.height = height;
 			canvas.width = width;
+			this.dirty = true;
 			/** Resizing clears the canvas after this frame's rAF already ran, drawing right away keeps the next paint from going black. */
 			if (!this.quadBuffer) return;
 			cancelAnimationFrame(this.animationId);
 			this.renderFrame();
 		}
 	}
-}
-
-function sourceOf(buffers: ShaderBuffer[], buffer: ShaderBuffer): string {
-	const commonCode = buffers.find((candidate) => candidate.id === 'common')?.code ?? '';
-	return commonCode ? `${commonCode}\n${buffer.code}` : buffer.code;
 }

@@ -130,10 +130,12 @@ export class ChannelTextureManager {
 		}
 	}
 
-	public uploadVideoFrames(): void {
+	/** @returns true when a video or the webcam had a new frame. */
+	public uploadVideoFrames(): boolean {
 		const gl = this.getGl();
-		if (!gl) return;
+		if (!gl) return false;
 
+		let uploaded = false;
 		for (const state of this.channelsById.values()) {
 			if (!state.videoEl || state.videoEl.readyState < 2) continue;
 			if (state.videoEl.currentTime === state.lastVideoTime) continue;
@@ -141,7 +143,9 @@ export class ChannelTextureManager {
 			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, state.videoEl);
 			gl.bindTexture(gl.TEXTURE_2D, null);
 			state.lastVideoTime = state.videoEl.currentTime;
+			uploaded = true;
 		}
+		return uploaded;
 	}
 
 	public pauseVideos(): void {

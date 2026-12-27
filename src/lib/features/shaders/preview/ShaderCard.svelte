@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CodeXml } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
+	import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
 	import ShaderPreview from '#features/shaders/preview/ShaderPreview.svelte';
 	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 	import { formatDate } from '#lib/format.js';
@@ -32,6 +33,9 @@
 				</div>
 			{/if}
 		</a>
+		{#if needsWebGL2(shader.buffers)}
+			<span class="pointer-events-none absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-10 font-medium text-accent-light">WebGL 2</span>
+		{/if}
 		{@render overlay?.()}
 	</div>
 

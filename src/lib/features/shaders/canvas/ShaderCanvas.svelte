@@ -2,10 +2,11 @@
 	import { untrack } from 'svelte';
 	import { CircleAlert, Maximize2, Minimize2 } from '@lucide/svelte';
 	import ShaderCanvasToolbar from '#features/shaders/canvas/ShaderCanvasToolbar.svelte';
-	import { editorSettings } from '#features/shaders/editor/editor-settings.svelte.js';
+	import { editorSettings, RENDER_QUALITIES, renderPixelRatio } from '#features/shaders/editor/editor-settings.svelte.js';
 	import { FULLSCREEN_TOGGLE_KEY } from '#features/shaders/model/shader-domain.js';
 	import { CanvasRecorder, captureFileName, downloadBlob } from '#features/shaders/canvas/canvas-capture.svelte.js';
 	import { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
+	import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
@@ -43,6 +44,8 @@
 	/** Resolved on mount like `canRecordVideo`, SSR has no browser to ask. iPhones only allow fullscreen on videos. */
 	let canFullscreen = $state(false);
 	let canRecordVideo = $state(false);
+	/** A new key replaces the canvas, which can't switch between WebGL 1 and 2. */
+	let contextKey = $state(0);
 	let isFullscreen = $state(false);
 	let canvas: HTMLCanvasElement | null = null;
 	let wrapper: HTMLDivElement | null = null;
@@ -55,6 +58,9 @@
 		getCanvas: () => canvas,
 		getChannels: () => channels,
 		getBufferPreviewsEnabled: () => editorSettings.bufferPreviews,
+		getPixelRatio: () => renderPixelRatio(editorSettings.renderQuality),
+		isRecording: () => recorder.isRecording,
+		onContextChange: () => (contextKey += 1),
 		onWebcamError: () => onWebcamError(),
 		updateBuildTime: (value) => (buildTime = value),
 		updateError: (value) => (error = value),
@@ -88,8 +94,8 @@
 		if (!canvas) return;
 		const rect = canvas.getBoundingClientRect();
 		runtime.setMouse({
-			x: event.clientX - rect.left,
-			y: rect.height - (event.clientY - rect.top),
+			x: (event.clientX - rect.left) / rect.width,
+			y: 1 - (event.clientY - rect.top) / rect.height,
 		});
 	}
 
@@ -110,6 +116,11 @@
 	$effect(() => {
 		void channels;
 		runtime.syncChannels();
+	});
+
+	$effect(() => {
+		void editorSettings.renderQuality;
+		untrack(() => runtime.syncCanvasSize());
 	});
 
 	/** Mounting reads buffers, channels and settings, untracked so editing them never remounts the WebGL runtime. */
@@ -142,39 +153,55 @@
 			{onOpenInfo}
 			{toggleRecording}
 			{viewOnly}
+			webgl2={needsWebGL2(buffers)}
 		/>
 	{/if}
 
 	<div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-		<canvas
-			{@attach attachRuntime}
-			class="block h-full w-full touch-none"
-			height={600}
-			width={800}
-			onpointerdown={(event) => {
-				handlePointerMove(event);
-				runtime.setMouseDown(true);
-			}}
-			onpointermove={handlePointerMove}
-			onpointerup={() => runtime.setMouseDown(false)}
-			onpointercancel={() => runtime.setMouseDown(false)}
-			onpointerleave={() => runtime.setMouseDown(false)}
-		></canvas>
+		{#key contextKey}
+			<canvas
+				{@attach attachRuntime}
+				class="block h-full w-full touch-none"
+				height={600}
+				width={800}
+				onpointerdown={(event) => {
+					handlePointerMove(event);
+					runtime.setMouseDown(true);
+				}}
+				onpointermove={handlePointerMove}
+				onpointerup={() => runtime.setMouseDown(false)}
+				onpointercancel={() => runtime.setMouseDown(false)}
+				onpointerleave={() => runtime.setMouseDown(false)}
+			></canvas>
+		{/key}
 
-		{#if canFullscreen}
-			<button
-				onclick={toggleFullscreen}
-				class="absolute bottom-3 right-3 rounded p-1.5 text-white opacity-10 drop-shadow-[0_1px_4px_rgb(0_0_0/0.95)] transition-opacity duration-200 group-hover:opacity-50 hover:opacity-80! focus-visible:opacity-80 pointer-coarse:p-2.5 pointer-coarse:opacity-60"
-				title={isFullscreen ? 'Quit fullscreen (F)' : 'Fullscreen (F)'}
-				aria-label={isFullscreen ? 'Quit fullscreen' : 'Fullscreen'}
+		<div class="absolute bottom-3 right-3 flex items-center gap-1 text-white drop-shadow-[0_1px_4px_rgb(0_0_0/0.95)] *:rounded *:opacity-10 *:transition-opacity *:duration-200 group-hover:*:opacity-50 *:hover:opacity-80! *:focus-visible:opacity-80 pointer-coarse:*:opacity-60">
+			<select
+				bind:value={editorSettings.renderQuality}
+				disabled={recorder.isRecording}
+				class="appearance-none bg-transparent p-1.5 text-xs font-medium pointer-coarse:p-2.5"
+				title="Render quality, a lower one makes heavy shaders faster"
+				aria-label="Render quality"
 			>
-				{#if isFullscreen}
-					<Minimize2 size={18} />
-				{:else}
-					<Maximize2 size={18} />
-				{/if}
-			</button>
-		{/if}
+				{#each RENDER_QUALITIES as [value, label] (value)}
+					<option {value} class="bg-panel text-foreground">{label}</option>
+				{/each}
+			</select>
+			{#if canFullscreen}
+				<button
+					onclick={toggleFullscreen}
+					class="p-1.5 pointer-coarse:p-2.5"
+					title={isFullscreen ? 'Quit fullscreen (F)' : 'Fullscreen (F)'}
+					aria-label={isFullscreen ? 'Quit fullscreen' : 'Fullscreen'}
+				>
+					{#if isFullscreen}
+						<Minimize2 size={18} />
+					{:else}
+						<Maximize2 size={18} />
+					{/if}
+				</button>
+			{/if}
+		</div>
 	</div>
 
 	{#if error}

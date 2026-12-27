@@ -19,6 +19,7 @@
 		recorder: CanvasRecorder;
 		toggleRecording: () => void;
 		viewOnly?: boolean;
+		webgl2: boolean;
 	}
 
 	let {
@@ -33,6 +34,7 @@
 		onOpenInfo,
 		toggleRecording,
 		viewOnly = false,
+		webgl2,
 	}: Props = $props();
 
 	const shaderState = getShaderState();
@@ -54,6 +56,9 @@
 	<div class="flex items-center gap-2 px-2 py-1 @2xl:gap-3 @2xl:px-3 @2xl:py-2">
 		<span class={['size-3 shrink-0 rounded-full', recorder.isRecording ? 'bg-red-400 shadow-[0_0_0_4px_rgb(248_113_113/0.12)]' : 'bg-green-400']}></span>
 		<span class="hidden shrink-0 font-medium tracking-wider @3xl:inline">Preview</span>
+		{#if webgl2}
+			<span class="shrink-0 rounded bg-accent/15 px-1.5 py-0.5 font-medium text-accent-light" title="This shader starts with #version 300 es, so it runs on WebGL 2">WebGL 2</span>
+		{/if}
 		<span class="hidden shrink-0 @md:inline"><span class="hidden @3xl:inline">Build: </span>{buildTime.toFixed(2)}ms</span>
 
 		<div class="ml-auto flex min-w-0 items-center gap-2">

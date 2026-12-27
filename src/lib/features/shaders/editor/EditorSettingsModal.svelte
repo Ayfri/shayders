@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { EDITOR_DEFAULTS, type EditorSettingsData } from '#features/shaders/editor/editor-settings.svelte.js';
+	import { EDITOR_DEFAULTS, type EditorSettingsData, RENDER_QUALITIES } from '#features/shaders/editor/editor-settings.svelte.js';
 
 	type KeysOf<T> = { [K in keyof EditorSettingsData]: EditorSettingsData[K] extends T ? K : never }[keyof EditorSettingsData];
 
@@ -30,6 +30,7 @@
 			title: 'Appearance',
 		},
 		{ controls: [{ key: 'bufferPreviews', kind: 'toggle', label: 'Buffer previews' }], title: 'Tabs' },
+		{ controls: [{ key: 'renderQuality', kind: 'select', label: 'Render quality', options: RENDER_QUALITIES }], title: 'Preview' },
 		{
 			controls: [
 				{ key: 'bracketPairColorization', kind: 'toggle', label: 'Bracket pair colorization' },

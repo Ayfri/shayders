@@ -37,19 +37,10 @@ interface StandardUniformValues {
 	width: number;
 }
 
-interface BuildBufferStatesInput {
-	buffers: ShaderBuffer[];
-	commonCode: string;
-	fboTextureType: number;
-	gl: WebGLRenderingContext;
-	height: number;
-	renderOrder: string[];
-	width: number;
-}
-
-interface BuildBufferStatesOutput {
-	errors: string[];
-	states: Map<string, InternalBufState>;
+/** How the buffer textures are stored. */
+export interface BufferFormat {
+	internalFormat: number;
+	type: number;
 }
 
 /** WebGL 1 rejects `#extension` directives for extensions the context never requested, so every shader-language extension is turned on up front. */
@@ -59,8 +50,26 @@ export function enableShaderExtensions(gl: WebGLRenderingContext): void {
 	for (const extension of SHADER_EXTENSIONS) gl.getExtension(extension);
 }
 
-export const FLOAT_TEXTURE_TYPE = 0x1406;
-export const UNSIGNED_BYTE_TEXTURE_TYPE = 0x1401;
+/** Reads that need every bit of what a buffer stored: data packed in pixels, or an explicit request for precision. */
+const FULL_FLOAT_RE = /\bhighp\s+sampler2D\b|\btexelFetch\b/;
+
+/**
+ * Buffers store 16-bit floats, a feedback pass costs a third of what it does with 32-bit ones. Shaders reading buffers through
+ * `highp sampler2D` or `texelFetch` get 32-bit floats where the GPU can also filter them, iPhones can't and sample them as black.
+ */
+export function pickBufferFormat(gl: WebGLRenderingContext, buffers: ShaderBuffer[]): BufferFormat {
+	const fullFloat = buffers.some(({ code }) => FULL_FLOAT_RE.test(code)) && gl.getExtension('OES_texture_float_linear') !== null;
+	if (gl instanceof WebGL2RenderingContext) {
+		const renderFloat = gl.getExtension('EXT_color_buffer_float') !== null;
+		if (fullFloat && renderFloat) return { internalFormat: gl.RGBA32F, type: gl.FLOAT };
+		if (renderFloat || gl.getExtension('EXT_color_buffer_half_float')) return { internalFormat: gl.RGBA16F, type: gl.HALF_FLOAT };
+	} else {
+		if (fullFloat && gl.getExtension('OES_texture_float') && gl.getExtension('WEBGL_color_buffer_float')) return { internalFormat: gl.RGBA, type: gl.FLOAT };
+		const half = gl.getExtension('OES_texture_half_float');
+		if (half && gl.getExtension('OES_texture_half_float_linear') && gl.getExtension('EXT_color_buffer_half_float')) return { internalFormat: gl.RGBA, type: half.HALF_FLOAT_OES };
+	}
+	return { internalFormat: gl.RGBA, type: gl.UNSIGNED_BYTE };
+}
 
 export const VERTEX_CODE = `attribute vec4 aPosition;
 void main() {
@@ -118,13 +127,13 @@ export function createFbo(
 	gl: WebGLRenderingContext,
 	width: number,
 	height: number,
-	textureType: number,
+	format: BufferFormat,
 ): { fbo: WebGLFramebuffer; texture: WebGLTexture } | null {
 	const texture = gl.createTexture();
 	if (!texture) return null;
 
 	gl.bindTexture(gl.TEXTURE_2D, texture);
-	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, textureType, null);
+	gl.texImage2D(gl.TEXTURE_2D, 0, format.internalFormat, width, height, 0, gl.RGBA, format.type, null);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -143,9 +152,9 @@ export function createFbo(
 	return { fbo, texture };
 }
 
-export function attachPingPong(gl: WebGLRenderingContext, state: InternalBufState, width: number, height: number, textureType: number): void {
+export function attachPingPong(gl: WebGLRenderingContext, state: InternalBufState, width: number, height: number, format: BufferFormat): void {
 	for (const index of [0, 1] as const) {
-		const target = createFbo(gl, width, height, textureType);
+		const target = createFbo(gl, width, height, format);
 		if (!target) continue;
 		state.fbo[index] = target.fbo;
 		state.texture[index] = target.texture;
@@ -239,7 +248,7 @@ export function resizeBufferTextures(
 	bufferStates: ReadonlyMap<string, InternalBufState>,
 	width: number,
 	height: number,
-	textureType: number,
+	format: BufferFormat,
 	preserve = true,
 ): void {
 	const copy = preserve ? getCopyProgram(gl) : null;
@@ -248,7 +257,7 @@ export function resizeBufferTextures(
 
 		for (const index of [0, 1] as const) {
 			const previous = state.texture[index];
-			const target = previous ? createFbo(gl, width, height, textureType) : null;
+			const target = previous ? createFbo(gl, width, height, format) : null;
 			if (!previous || !target) continue;
 			if (copy) {
 				gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
@@ -322,33 +331,6 @@ export function destroyBufferStates(gl: WebGLRenderingContext, bufferStates: Map
 		}
 	}
 	bufferStates.clear();
-}
-
-export function buildBufferStates(input: BuildBufferStatesInput): BuildBufferStatesOutput {
-	const errors: string[] = [];
-	const states = new Map<string, InternalBufState>();
-
-	for (const id of input.renderOrder) {
-		const buffer = input.buffers.find((candidate) => candidate.id === id);
-		if (!buffer) continue;
-
-		const source = input.commonCode ? `${input.commonCode}\n${buffer.code}` : buffer.code;
-		const { err, program } = buildProgram(input.gl, source, buffer.label);
-		if (err) errors.push(err);
-
-		const state: InternalBufState = {
-			fbo: [null, null],
-			locs: program ? buildLocs(input.gl, program) : null,
-			prevIdx: 0,
-			program,
-			texture: [null, null],
-		};
-
-		if (id !== 'image') attachPingPong(input.gl, state, input.width, input.height, input.fboTextureType);
-		states.set(id, state);
-	}
-
-	return { errors, states };
 }
 
 function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {

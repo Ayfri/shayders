@@ -1,7 +1,7 @@
 export const LITERAL_UNIFORM = '_shyLit';
 
 /** Groups: 1 comment, 2 preprocessor line, 3 float literal, 4 any other token. Whitespace is skipped by `matchAll`. */
-const TOKEN_PATTERN = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(^[ \t]*#(?:[^\n\\]|\\[\s\S])*)|(\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)|(0[xX][\da-fA-F]+|\d+|[A-Za-z_]\w*|\+\+|--|<<=?|>>=?|&&|\|\||\^\^|[-+*/%<>=!&|^]=|\S)/gm;
+const TOKEN_PATTERN = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(^[ \t]*#(?:[^\n\\]|\\[\s\S])*)|((?:\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)[fF]?)|(0[xX][\da-fA-F]+|\d+|[A-Za-z_]\w*|\+\+|--|<<=?|>>=?|&&|\|\||\^\^|[-+*/%<>=!&|^]=|\S)/gm;
 const SWIZZLE = 'xyzw';
 
 /**
@@ -18,7 +18,7 @@ export interface LiteralLayout {
 }
 
 /**
- * Only float literals inside function bodies are patchable: GLSL ES 1.0 requires constant expressions for globals,
+ * Only float literals inside function bodies are patchable: GLSL requires constant expressions for globals,
  * `const` declarations, array sizes, `for` headers and preprocessor directives.
  * @example analyzeLiterals('void main() { gl_FragColor = vec4(0.2, 0.4, 1.0, 1.0); }').values.length // 4
  */
