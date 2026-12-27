@@ -94,6 +94,11 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 
 	public constructor(private readonly options: RuntimeOptions) {}
 
+	/** True while the device opens, and while a channel still waits for its first picture. */
+	public get loading(): boolean {
+		return this.gpu?.channels.loading ?? true;
+	}
+
 	/** See `ShaderCanvasRuntime.captureFrame`. */
 	public captureFrame(type: string, quality?: number): Promise<Blob | null> {
 		const { promise, resolve } = Promise.withResolvers<Blob | null>();

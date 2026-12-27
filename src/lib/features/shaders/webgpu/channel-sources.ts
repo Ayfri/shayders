@@ -4,6 +4,8 @@ import type { Blitter } from './blitter.js';
 interface ChannelSource {
 	key: string;
 	lastVideoTime: number;
+	/** Still waiting for its first picture. */
+	loading: boolean;
 	stream: MediaStream | null;
 	texture: GPUTexture | null;
 	video: HTMLVideoElement | null;
@@ -42,6 +44,10 @@ export class ChannelSources {
 		private readonly options: ChannelSourcesOptions,
 	) {}
 
+	public get loading(): boolean {
+		return this.sources.values().some((source) => source.loading);
+	}
+
 	/** The textures are freed with the device. */
 	public destroy(): void {
 		for (const id of [...this.sources.keys()]) this.remove(id);
@@ -74,7 +80,7 @@ export class ChannelSources {
 	}
 
 	private load(channel: ChannelEntry, key: string): void {
-		const source: ChannelSource = { key, lastVideoTime: -1, stream: null, texture: null, video: null };
+		const source: ChannelSource = { key, lastVideoTime: -1, loading: true, stream: null, texture: null, video: null };
 		this.sources.set(channel.id, source);
 
 		if (channel.type === 'image') {
@@ -84,7 +90,9 @@ export class ChannelSources {
 			/** A broken link leaves the channel black. */
 			image.decode().then(() => {
 				if (this.sources.get(channel.id) === source) this.upload(source, image, image.naturalWidth, image.naturalHeight, channel.vflip);
-			}, () => {});
+			}, () => {
+				source.loading = false;
+			});
 			return;
 		}
 
@@ -142,6 +150,7 @@ export class ChannelSources {
 			});
 			this.options.onChange();
 		}
+		source.loading = false;
 		this.device.queue.copyExternalImageToTexture({ flipY, source: element }, { texture: source.texture }, [width, height]);
 		if (source.texture.mipLevelCount === 1) return;
 		const encoder = this.device.createCommandEncoder();

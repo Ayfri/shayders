@@ -143,7 +143,7 @@
 							<a href={getShaderPath(shader.id)} class="mx-1 grid grid-cols-[64px_1fr] items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-panel focus-visible:bg-panel">
 								<div class="aspect-video overflow-hidden rounded-md border border-border bg-black">
 									{#if shader.buffers.length > 0}
-										<ShaderPreview buffers={shader.buffers} channels={shader.channels} name={shader.name} />
+										<ShaderPreview {...shader} />
 									{:else}
 										<div class="flex h-full items-center justify-center bg-linear-to-br from-panel via-background to-panel">
 											<CodeXml size={14} class="text-muted opacity-40" />

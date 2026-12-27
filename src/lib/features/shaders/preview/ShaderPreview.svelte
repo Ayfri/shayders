@@ -1,24 +1,22 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
+	import type { ShaderSource } from '#features/shaders/model/shader-content.js';
 	import { renderPreviewSnapshot, ShaderPreviewRenderer } from './preview-renderer.js';
 
-	interface Props {
-		buffers: ShaderBuffer[];
-		channels?: ChannelEntry[];
+	interface Props extends ShaderSource {
 		name: string;
 	}
 
-	let { buffers, channels = [], name }: Props = $props();
+	let { buffers, channels, language, name }: Props = $props();
 
 	let isHovered = $state(false);
 	let live = $state(false);
 	let renderer: ShaderPreviewRenderer | null = null;
-	let stillCanvas: HTMLCanvasElement;
+	let stillCanvas = $state.raw<HTMLCanvasElement>();
 	let time = 0;
 
 	function showStill(bitmap: ImageBitmap) {
-		stillCanvas.getContext('bitmaprenderer')?.transferFromImageBitmap(bitmap);
+		stillCanvas?.getContext('bitmaprenderer')?.transferFromImageBitmap(bitmap);
 	}
 
 	/** Cards get a still frame one screen before they scroll into view, only the hovered card holds a live WebGL context. */
@@ -71,18 +69,25 @@
 	}
 </script>
 
-<div
-	{@attach snapshot}
-	class="relative block h-full w-full rounded bg-black"
-	role="img"
-	aria-label={name}
-	title={name}
-	onpointerenter={() => setHovered(true)}
-	onpointerleave={() => setHovered(false)}
-	onpointermove={handlePointerMove}
->
-	<canvas bind:this={stillCanvas} class="block h-full w-full rounded"></canvas>
-	{#if live}
-		<canvas {@attach attachRenderer} class="absolute inset-0 block h-full w-full rounded"></canvas>
-	{/if}
-</div>
+{#if language === 'wgsl'}
+	<!-- Loaded on demand, pages with only GLSL shaders never download the WebGPU code. -->
+	{#await import('./WgslPreview.svelte') then { default: WgslPreview }}
+		<WgslPreview {buffers} {channels} {name} />
+	{/await}
+{:else}
+	<div
+		{@attach snapshot}
+		class="relative block h-full w-full rounded bg-black"
+		role="img"
+		aria-label={name}
+		title={name}
+		onpointerenter={() => setHovered(true)}
+		onpointerleave={() => setHovered(false)}
+		onpointermove={handlePointerMove}
+	>
+		<canvas bind:this={stillCanvas} class="block h-full w-full rounded"></canvas>
+		{#if live}
+			<canvas {@attach attachRenderer} class="absolute inset-0 block h-full w-full rounded"></canvas>
+		{/if}
+	</div>
+{/if}

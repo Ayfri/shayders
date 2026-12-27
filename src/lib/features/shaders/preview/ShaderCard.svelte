@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { CodeXml } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
-	import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
+	import { GRAPHICS_APIS, graphicsApiOf } from '#features/shaders/model/graphics-api.js';
 	import ShaderPreview from '#features/shaders/preview/ShaderPreview.svelte';
-	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
+	import type { ShaderSource } from '#features/shaders/model/shader-content.js';
 	import { formatDate } from '#lib/format.js';
 	import { getShaderPath } from '#lib/site.js';
 
@@ -14,11 +14,12 @@
 		fallbackDescription?: string;
 		/** Rendered over the preview, outside its link so it can hold buttons. */
 		overlay?: Snippet;
-		shader: { buffers: ShaderBuffer[]; channels: ChannelEntry[]; created: string; description: string; id: string; name: string };
+		shader: ShaderSource & { created: string; description: string; id: string; name: string };
 	}
 
 	let { author, children, fallbackDescription = 'No description yet.', overlay, shader }: Props = $props();
 
+	const api = $derived(graphicsApiOf(shader.language, shader.buffers));
 	const href = $derived(getShaderPath(shader.id));
 </script>
 
@@ -26,15 +27,15 @@
 	<div class="relative">
 		<a {href} class="block aspect-video overflow-hidden bg-black">
 			{#if shader.buffers.length > 0}
-				<ShaderPreview buffers={shader.buffers} channels={shader.channels} name={shader.name} />
+				<ShaderPreview {...shader} />
 			{:else}
 				<div class="flex h-full w-full items-center justify-center bg-linear-to-br from-panel via-background to-panel">
 					<CodeXml size={20} class="text-muted opacity-30" />
 				</div>
 			{/if}
 		</a>
-		{#if needsWebGL2(shader.buffers)}
-			<span class="pointer-events-none absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-10 font-medium text-accent-light">WebGL 2</span>
+		{#if api !== 'webgl'}
+			<span class="pointer-events-none absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-10 font-medium text-accent-light">{GRAPHICS_APIS[api].label}</span>
 		{/if}
 		{@render overlay?.()}
 	</div>

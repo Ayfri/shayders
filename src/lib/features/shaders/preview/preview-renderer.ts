@@ -14,6 +14,7 @@ import {
 } from '#features/shaders/canvas/gl-utils.js';
 import { ProgramCompiler } from '#features/shaders/canvas/program-compiler.js';
 import { buildPassSource, needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
+import { SlotPool } from './slot-pool.js';
 import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
 const IDLE_FRAME_DELAY_MS = 200;
@@ -235,30 +236,6 @@ export class ShaderPreviewRenderer {
 
 		if (this.hovered || this.capture) this.requestFrame();
 		else if (this.userOrder.length > 0) this.idleTimer = window.setTimeout(() => this.requestFrame(), IDLE_FRAME_DELAY_MS);
-	}
-}
-
-/** Hands out a fixed number of slots, a released slot goes straight to the oldest waiter so the limit always holds. */
-class SlotPool {
-	private active = 0;
-	private readonly waiting: (() => void)[] = [];
-
-	public constructor(private readonly size: number) {}
-
-	public async acquire(): Promise<void> {
-		if (this.active < this.size) {
-			this.active += 1;
-			return;
-		}
-		const { promise, resolve } = Promise.withResolvers<void>();
-		this.waiting.push(resolve);
-		await promise;
-	}
-
-	public release(): void {
-		const next = this.waiting.shift();
-		if (next) next();
-		else this.active -= 1;
 	}
 }
 
