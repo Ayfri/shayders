@@ -133,6 +133,20 @@ class GlslLinter {
 		return edits;
 	}
 
+	/** Drops what GLSL ES 1.00 can't declare, the version line and the color output, and writes to `gl_FragColor` again. */
+	downgrade(): GlslTextEdit[] {
+		const { unit } = this;
+		const isOutput = ({ kind, qualifier, siblings, type }: Declaration) => kind === 'global' && qualifier === 'out' && type === 'vec4' && siblings.length === 1;
+		const edits = unit.declarations.filter(isOutput).map(({ statementEnd, statementStart }) => this.removal(unit.tokens[statementStart].start, unit.tokens[statementEnd].end));
+		for (const [index, { end, kind, start, text }] of unit.tokens.entries()) {
+			if (kind === 'directive' && /^#\s*version\b/.test(text)) edits.push(this.removal(start, end));
+			if (kind !== 'ident' || unit.text(index - 1) === '.') continue;
+			const declaration = unit.resolveDeclaration(text, index);
+			if (declaration && isOutput(declaration) && !edits.some((edit) => start >= edit.start && end <= edit.end)) edits.push(this.replace(index, index + 1, 'gl_FragColor'));
+		}
+		return edits;
+	}
+
 	private get upgradeFix(): GlslFix {
 		return (this.upgradeFixCache ??= { edits: this.upgrade(), title: 'Convert this buffer to WebGL 2' });
 	}
@@ -796,11 +810,35 @@ export function lintGlsl(source: string, sharedSources: readonly string[] = []):
 	return new GlslLinter(source, sharedSources).run();
 }
 
-/** Rewrites a WebGL 1 buffer for WebGL 2, see {@link GlslLinter.upgrade}. */
-export function convertToEs3(source: string): string {
-	return new GlslLinter(source, []).upgrade()
-		.sort((a, b) => b.start - a.start)
+function applyEdits(source: string, edits: GlslTextEdit[]): string {
+	return edits
+		.toSorted((a, b) => b.start - a.start)
 		.reduce((code, { end, start, text }) => code.slice(0, start) + text + code.slice(end), source);
+}
+
+/**
+ * Rewrites a WebGL 1 buffer for WebGL 2, see {@link GlslLinter.upgrade}.
+ * @param shared Converted Common, its output is reused instead of declared twice.
+ */
+export function convertToEs3(source: string, shared: string[] = []): string {
+	return applyEdits(source, new GlslLinter(source, shared).upgrade());
+}
+
+/** Problems of a former WebGL 2 buffer whose preferred fix is the WebGL 1 way to write the same thing. */
+const ES1_REWRITES = new Set(['es3-builtin', 'float-suffix', 'missing-extension']);
+
+/**
+ * Rewrites a WebGL 2 buffer for WebGL 1. Integers, bit operations and the like have no equivalent, they stay for the lint to report.
+ * @param shared Original buffers sharing its scope, one of them may declare the output.
+ */
+export function convertToEs1(source: string, shared: string[] = []): string {
+	let code = applyEdits(source, new GlslLinter(source, shared).downgrade());
+	/** One at a time, a fix moves the others and two of them may add the same `#extension`. */
+	for (;;) {
+		const fix = lintGlsl(code, []).filter((diagnostic) => ES1_REWRITES.has(diagnostic.code)).flatMap(({ fixes }) => fixes).find(({ preferred }) => preferred);
+		if (!fix) return code;
+		code = applyEdits(code, fix.edits);
+	}
 }
 
 /**
