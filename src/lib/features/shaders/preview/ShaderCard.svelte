@@ -40,14 +40,14 @@
 			<div class="min-w-0">
 				<a {href} class="block truncate text-sm font-medium text-foreground transition-colors hover:text-white">{shader.name}</a>
 				{#if author}
-					<a href={author.href} class="mt-1 inline-flex text-xs text-muted transition-colors hover:text-foreground">by {author.name}</a>
+					<a href={author.href} class="mt-1 block w-fit max-w-full truncate text-xs text-muted transition-colors hover:text-foreground">by {author.name}</a>
 				{/if}
 			</div>
 			<span class="shrink-0 whitespace-nowrap text-xs text-subtle">{formatDate(shader.created)}</span>
 		</div>
 
 		{#if shader.description}
-			<p class="line-clamp-2 text-xs leading-5 text-muted">{shader.description}</p>
+			<p class="line-clamp-2 text-xs leading-5 text-muted wrap-anywhere">{shader.description}</p>
 		{:else}
 			<p class="text-xs leading-5 text-subtle">{fallbackDescription}</p>
 		{/if}

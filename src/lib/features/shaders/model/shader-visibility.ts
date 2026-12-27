@@ -13,8 +13,8 @@ interface VisibilityOption {
 }
 
 export const VISIBILITY_OPTIONS = [
-	{ badgeClass: 'border-green-900/50 bg-green-950/30 text-green-400', description: 'Visible to everyone in profiles', icon: Globe, label: 'Public', value: 'public' },
-	{ badgeClass: 'border-yellow-900/50 bg-yellow-950/30 text-yellow-400', description: 'Accessible by URL, hidden from profiles', icon: Link, label: 'Unlisted', value: 'unlisted' },
+	{ badgeClass: 'border-green-900/50 bg-green-950/30 text-green-400', description: 'Listed in the gallery, search and profiles', icon: Globe, label: 'Public', value: 'public' },
+	{ badgeClass: 'border-yellow-900/50 bg-yellow-950/30 text-yellow-400', description: 'Anyone with the link can open it, not listed anywhere', icon: Link, label: 'Unlisted', value: 'unlisted' },
 	{ badgeClass: 'border-red-900/50 bg-red-950/30 text-red-400', description: 'Only accessible to you', icon: Lock, label: 'Private', value: 'private' },
 ] as const satisfies readonly VisibilityOption[];
 

@@ -1,5 +1,12 @@
 @import 'tailwindcss';
 
+/** The editor sits beside the preview on desktops and on phones held sideways, `EditorPanel.svelte` repeats this query. */
+@custom-variant wide {
+	@media (width >= 64rem) or ((orientation: landscape) and (width >= 36rem) and (height < 32rem)) {
+		@slot;
+	}
+}
+
 @layer base {
 	html {
 		color-scheme: dark;
@@ -66,7 +73,8 @@
 	--color-border: #323232;
 	--color-foreground: #eeffff;
 	--color-muted: #8aa5b2;
-	--color-subtle: #57666d;
+	/** Darkest shade of this hue that keeps a 4.5:1 contrast on `panel` with a small margin (4.6:1). */
+	--color-subtle: #8296a0;
 	/** Tailwind's cyan-400 and cyan-300. */
 	--color-accent: oklch(78.9% 0.154 211.53);
 	--color-accent-light: oklch(86.5% 0.127 207.078);
@@ -80,6 +88,13 @@
 	--text-11--line-height: 1;
 	--text-13: 0.8125rem;
 	--text-13--line-height: 1.25;
+}
+
+/** iOS Safari zooms into any focused field under 16px. Outside the layers so it beats the text size utilities, Monaco lays out its own fields. */
+@media (pointer: coarse) {
+	:is(input, select, textarea):not(.monaco-editor *) {
+		font-size: 16px;
+	}
 }
 
 /** Bare form controls without a Svelte component, kept in `components` so any utility on the element overrides them. Buttons live in `Button.svelte`. */
