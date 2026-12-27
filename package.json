@@ -9,28 +9,28 @@
 		"preview": "vite preview",
 		"og-image": "bun scripts/og-image.ts",
 		"prepare": "svelte-kit sync || echo ''",
-		"typegen-db": "bunx pocketbase-typegen -j ./pb_schema.json --out ./src/lib/pocketbase-types.ts",
+		"typegen-db": "bunx pocketbase-typegen@1.6.0 -j ./pb_schema.json --out ./src/lib/pocketbase-types.ts",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^5.20261003.1",
-		"@sveltejs/adapter-cloudflare": "^8.0.0",
-		"@sveltejs/kit": "^3.0.0",
-		"@sveltejs/vite-plugin-svelte": "^7.3.1",
-		"@tailwindcss/vite": "^4.3.3",
-		"pocketbase-typegen": "^1.5.0",
-		"svelte": "^5.57.1",
-		"svelte-check": "^4.7.6",
-		"tailwindcss": "^4.3.3",
-		"typescript": "^6.0.3",
-		"vite": "^8.3.2",
-		"wrangler": "^4.147.0"
+		"@cloudflare/workers-types": "^5.20261223.1",
+		"@sveltejs/adapter-cloudflare": "^9.1.0",
+		"@sveltejs/kit": "^3.7.0",
+		"@sveltejs/ts-content-mapper": "^0.2.2",
+		"@sveltejs/vite-plugin-svelte": "^7.4.0",
+		"@tailwindcss/vite": "^4.3.5",
+		"svelte": "^5.63.0",
+		"svelte-check": "^4.8.2",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6",
+		"wrangler": "^4.177.0"
 	},
 	"dependencies": {
-		"@lucide/svelte": "^1.51.0",
-		"monaco-editor": "^0.57.0",
-		"pocketbase": "^0.28.1"
+		"@lucide/svelte": "^1.96.0",
+		"monaco-editor": "^0.58.0",
+		"pocketbase": "^0.29.0"
 	},
 	"imports": {
 		"#components/*": "./src/lib/components/*",
