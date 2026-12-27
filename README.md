@@ -40,7 +40,7 @@ Access these uniforms in your shaders:
 - **Search** - Find shaders and creators
 - **User profiles** - View shaders by author
 - **Live previews** on shader cards
-- **Authentication** with email verification
+- **Authentication** with email verification and password reset
 
 ### 📱 Installable App
 - **PWA** - Install Shayders from the browser, with shortcuts to a new shader and to search

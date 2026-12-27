@@ -99,14 +99,17 @@
 	<link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 	{@html `<script type="application/ld+json">${siteStructuredData}</script>`}
 
-	<script async src="https://www.googletagmanager.com/gtag/js?id=G-H1GB3WTEBD"></script>
-	<script>
-		window.dataLayer = window.dataLayer || [];
-		function gtag(){dataLayer.push(arguments);}
-		gtag('js', new Date());
+	<!-- Analytics sends the page URL, the email links under `/auth/` hold a token that must stay private. -->
+	{#if !page.url.pathname.startsWith('/auth/')}
+		<script async src="https://www.googletagmanager.com/gtag/js?id=G-H1GB3WTEBD"></script>
+		<script>
+			window.dataLayer = window.dataLayer || [];
+			function gtag(){dataLayer.push(arguments);}
+			gtag('js', new Date());
 
-		gtag('config', 'G-H1GB3WTEBD');
-	</script>
+			gtag('config', 'G-H1GB3WTEBD');
+		</script>
+	{/if}
 </svelte:head>
 
 <div class="flex flex-col h-dvh">
