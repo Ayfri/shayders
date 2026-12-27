@@ -30,13 +30,13 @@
 		<form
 			method="POST"
 			{action}
-			use:enhance={() => {
+			{@attach enhance(() => {
 				pending = true;
 				return async ({ update }) => {
 					await update();
 					pending = false;
 				};
-			}}
+			})}
 			class="flex flex-col gap-4"
 		>
 			{@render children()}

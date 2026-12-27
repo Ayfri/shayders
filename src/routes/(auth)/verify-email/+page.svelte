@@ -34,7 +34,7 @@
 	<AuthField id="token" label="Verification token" type="text" name="token" autocomplete="one-time-code" placeholder="Paste the token from your email" />
 
 	{#snippet footer()}
-		<form method="POST" action="?/resend" use:enhance class="mt-5 flex items-center justify-center">
+		<form method="POST" action="?/resend" {@attach enhance()} class="mt-5 flex items-center justify-center">
 			<input type="hidden" name="email" value={displayEmail} />
 			<button
 				type="submit"
