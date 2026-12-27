@@ -17,7 +17,7 @@ function syncAuthCookieFromStore() {
 		: `${AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
 }
 
-let hasHydratedAuth = false;
+let hasHydratedAuth = $state(false);
 let user = $state<AuthUser | null>(null);
 
 function syncUserFromAuthStore() {
@@ -37,6 +37,10 @@ pb.authStore.onChange(syncUserFromAuthStore);
 export const auth = {
 	get user() {
 		return user;
+	},
+	/** False during SSR and until the layout hydrates, the session user from the server is the one to show then. */
+	get isHydrated() {
+		return hasHydratedAuth;
 	},
 	get isLoggedIn() {
 		return !!user;
@@ -85,6 +89,8 @@ export async function throwIfAuthenticatedApiError(response: Response, fallback:
 	throw new Error(readApiErrorMessage(payload, fallback));
 }
 
+/** Also drops the service worker's offline copies of `/` and `/new`, their HTML embeds the signed-in user. `caches` only exists over HTTPS. */
 export function logout() {
 	pb.authStore.clear();
+	void globalThis.caches?.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key))));
 }

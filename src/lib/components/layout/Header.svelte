@@ -19,7 +19,8 @@
 
 	let searchOpen = $state(false);
 
-	const currentUser = $derived(auth.user ?? sessionUser);
+	/** The layout data keeps the user it was loaded with, so `sessionUser` is stale after a logout. */
+	const currentUser = $derived(auth.isHydrated ? auth.user : sessionUser);
 	const isEditor = $derived(page.url.pathname === '/new');
 
 	afterNavigate(() => (searchOpen = false));
