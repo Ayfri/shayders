@@ -12,9 +12,11 @@ Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 
 ### 🎨 Shader Editing
 - **Real-time GLSL editing** with Monaco Editor (same as VS Code)
-- **GLSL tooling** - syntax highlighting, autocompletion, hover docs, inline errors and color pickers
+- **GLSL tooling** - syntax highlighting, autocompletion, hover docs, inline errors with quick fixes and color pickers
+- **WebGL 1 and WebGL 2** - start a buffer with `#version 300 es` to write GLSL ES 3.00, the whole editor follows and a quick fix converts existing code
+- **Shadertoy import** - paste a `mainImage` shader and run it with its code untouched
 - **Multipass rendering** - up to 8 offscreen buffers (`uBufferA` to `uBufferH`) plus a shared `Common` tab
-- **Live preview** with WebGL canvas, screenshots and video recording
+- **Live preview** with screenshots, video recording and a render quality from 50% to the full screen resolution
 
 ### 🎯 Built-in Uniforms
 Access these uniforms in your shaders:
@@ -34,6 +36,10 @@ Access these uniforms in your shaders:
 - Support for PNG, JPG, GIF, WebP, AVIF, MP4, and WebM files
 - Automatic texture binding and sampling
 
+### 🧪 WebGPU (experimental)
+- **`/webgpu`** - lists every WebGPU and WGSL feature with what your device supports, next to live WGSL shaders, compute included
+- The editor and the gallery only take GLSL for now, the WGSL runtime in `src/lib/features/shaders/webgpu` isn't wired to them yet
+
 ### 🌐 Community Features
 - **Shader sharing** - Publish, fork and discover community shaders
 - **Local drafts** - Without an account, Save keeps the shader in the browser and `/new` reopens it
@@ -47,7 +53,7 @@ Access these uniforms in your shaders:
 - **Offline editor** - The home page and `/new` open offline once visited, app files are cached by a service worker
 
 ### 🚀 Performance
-- **WebGL optimized** rendering
+- **Lighter rendering** - 16-bit float buffers, no redraw while the picture can't change, gallery previews compiled in the background as you scroll
 - **Thumbnail generation** for quick previews
 - **Efficient multi-pass** rendering pipeline
 - **Cloudflare Workers** deployment with edge-cached assets

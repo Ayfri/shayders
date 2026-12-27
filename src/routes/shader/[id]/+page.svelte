@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { needsWebGL2 } from '#features/shaders/canvas/shader-source.js';
 	import ShaderEditorPage from '#features/shaders/editor/ShaderEditorPage.svelte';
 	import SeoHead from '#components/SeoHead.svelte';
 	import { buildSiteUrl, getShaderPath, getUserProfilePath, SITE_NAME, SITE_URL, truncateText } from '#lib/site.js';
@@ -22,6 +23,7 @@
 	{const url = $derived(buildSiteUrl(getShaderPath(shader.id)))}
 	{const authorUrl = $derived(buildSiteUrl(getUserProfilePath(shader.authorId)))}
 	{const source = $derived(shader.buffers.map((buffer) => `// ${buffer.label}\n${buffer.code}`).join('\n\n'))}
+	{const webgl2 = $derived(needsWebGL2(shader.buffers))}
 	{const description = $derived(truncateText(shader.description) || `${shader.name}, a GLSL fragment shader by ${shader.authorName} with a live WebGL preview on ${SITE_NAME}.`)}
 	<SeoHead
 		title="{shader.name} by {shader.authorName} - {SITE_NAME}"
@@ -41,8 +43,8 @@
 				description,
 				isPartOf: { '@id': `${SITE_URL}/#website` },
 				name: shader.name,
-				programmingLanguage: { '@type': 'ComputerLanguage', name: 'GLSL ES 1.00' },
-				runtimePlatform: 'WebGL',
+				programmingLanguage: { '@type': 'ComputerLanguage', name: webgl2 ? 'GLSL ES 3.00' : 'GLSL ES 1.00' },
+				runtimePlatform: webgl2 ? 'WebGL 2' : 'WebGL',
 				text: source.slice(0, MAX_INDEXED_SOURCE_LENGTH),
 				url,
 			},

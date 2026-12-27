@@ -20,7 +20,7 @@
 			title: 'Real GLSL tooling',
 		},
 		{
-			description: 'Catches GLSL ES 1.00 pitfalls and unused or write-only symbols, fixes them with Alt+Enter. Compile errors land in the right buffer.',
+			description: 'Catches WebGL 1 and WebGL 2 pitfalls and unused symbols, fixes them with Alt+Enter. Compile errors land in the right buffer.',
 			icon: Wrench,
 			title: 'Lint and quick fixes',
 		},
@@ -30,7 +30,7 @@
 			title: 'Built-ins reference',
 		},
 		{
-			description: 'Paste a mainImage shader and convert it to plain WebGL in one click.',
+			description: 'Paste a mainImage shader and run it in one click, on WebGL 2 and with its code untouched.',
 			icon: Import,
 			title: 'Shadertoy import',
 		},
