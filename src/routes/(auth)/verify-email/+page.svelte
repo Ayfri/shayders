@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { MailCheck, RefreshCw } from '@lucide/svelte';
+	import { MailCheck, MailDot, RefreshCw } from '@lucide/svelte';
 	import SeoHead from '#components/SeoHead.svelte';
 	import AuthField from '#features/auth/AuthField.svelte';
 	import AuthForm from '#features/auth/AuthForm.svelte';
@@ -19,7 +19,7 @@
 
 <AuthForm title="Check your email" action="?/verify" error={form?.error} submitIcon={MailCheck} submitLabel="Verify email">
 	{#snippet header()}
-		<MailCheck size={32} class="text-accent" />
+		<MailDot size={32} class="text-accent" />
 	{/snippet}
 
 	<p class="-mt-2 text-center text-sm text-muted">

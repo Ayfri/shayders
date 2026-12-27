@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ArrowRight, CalendarDays, CloudOff, CodeXml, HardDrive, MailCheck, RefreshCw, Trash, TriangleAlert } from '@lucide/svelte';
+	import { ArrowRight, CalendarDays, CloudOff, CodeXml, HardDrive, MailExclamationPoint, RefreshCw, Trash, TriangleAlert } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { auth, logout, requestVerification, throwIfAuthenticatedApiError } from '#features/auth/auth-client.svelte.js';
 	import EditProfileSection from '#features/profile/EditProfileSection.svelte';
@@ -255,7 +255,7 @@
 					<div class="flex flex-col gap-4">
 						{#if !(auth.user?.verified ?? data.profileUser.verified)}
 							<div class="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-5">
-								<p class="flex items-center gap-2 text-sm font-medium text-yellow-300"><MailCheck size={15} /> Email not verified</p>
+								<p class="flex items-center gap-2 text-sm font-medium text-yellow-300"><MailExclamationPoint size={15} /> Email not verified</p>
 								<p class="mt-1.5 text-sm text-muted">Verify your email to unlock full features.</p>
 								{#if resendError}
 									<p class="mt-2 text-xs text-red-300">{resendError}</p>

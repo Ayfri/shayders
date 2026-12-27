@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { BookOpen, Camera, GitFork, HardDrive, Import, type LucideIcon, Sparkles, TvMinimal, Wrench } from '@lucide/svelte';
+	import { BookOpen, BracesSigma, Camera, GitFork, HardDrive, Import, type LucideIcon, TvMinimal, Wrench } from '@lucide/svelte';
 
 	interface Feature {
 		description: string;
@@ -16,7 +16,7 @@
 		},
 		{
 			description: 'Completion for builtins, locals and Common symbols, hover docs that show the matched overload, semantic highlighting.',
-			icon: Sparkles,
+			icon: BracesSigma,
 			title: 'Real GLSL tooling',
 		},
 		{
