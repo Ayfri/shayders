@@ -25,6 +25,7 @@ void main() {
 
 const TRUCHET_FLOW = `#version 300 es
 precision highp float;
+precision highp int;
 uniform float uTime;
 uniform vec2 uResolution;
 uniform vec3 uMouse;

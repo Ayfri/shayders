@@ -1,4 +1,4 @@
-export const defaultImageShader = `precision mediump float;
+export const defaultImageShader = `precision highp float;
 uniform float uAspect;
 uniform float uDeltaTime;
 uniform float uFrameRate;
@@ -17,7 +17,7 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-export const defaultBufferShader = `precision mediump float;
+export const defaultBufferShader = `precision highp float;
 uniform float uTime;
 uniform vec2 uResolution;
 // Buffers above this one in the tab order are available as uBufferA, uBufferB, etc. (sampler2D)
@@ -29,6 +29,6 @@ void main() {
 }`;
 
 export const defaultCommonCode = `// Common -- code prepended to every shader
-// precision mediump float;
+// precision highp float;
 // #define PI 3.14159265359
 `;

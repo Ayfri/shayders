@@ -45,7 +45,7 @@ const KEYWORD_DOCS: Readonly<Record<string, string>> = {
 	invariant: 'Makes an output give exactly the same result in every shader, only useful in vertex shaders.',
 	layout: ES3_KEYWORD,
 	lowp: 'Low precision: values from -2 to 2 in steps of 1/256. Fine for colors, too rough for positions.',
-	mediump: 'Medium precision: values up to ±16384 with about 3 correct digits. On phones `uTime` and pixel positions get choppy with it, use `highp` for them.',
+	mediump: 'Medium precision: values up to ±16384 with about 3 correct digits. On phones `uTime` and pixel positions get choppy with it, so `precision mediump float;` runs as `highp` here.',
 	out: 'The function writes this parameter and the value is copied back to the caller. It starts empty.',
 	precision: 'Sets the default precision of a type: `precision highp float;`. WebGL 1 fragment shaders need this line before using any float.',
 	return: 'Leaves the function, with a value unless it returns `void`.',

@@ -13,12 +13,22 @@ export function isEs3Source(source: string): boolean {
 	return source.startsWith(ES3_VERSION);
 }
 
+const LOW_PRECISION_RE = /\bprecision(\s+)(?:mediump|lowp)(?=\s+float\b)/g;
+
+/**
+ * Computers run `mediump` with 32 bits, so authors never see what its 16 bits do on phones: rings on raymarched shapes, choppy time.
+ * `highp` draws the same picture everywhere. Padding keeps the columns of compile errors.
+ */
+function raisePrecision(source: string): string {
+	return source.replace(LOW_PRECISION_RE, (match, space: string) => `precision${space}highp`.padEnd(match.length));
+}
+
 /**
  * Source compiled for a pass: Common, then the buffer. `#version` must be the very first line, so it moves there from whichever of the
  * two declares it, and `#line` keeps the error lines of the original code.
  */
 export function buildPassSource(buffers: ShaderBuffer[], buffer: ShaderBuffer): string {
 	const common = buffers.find((candidate) => candidate.id === 'common')?.code;
-	const source = common ? `${common}\n${buffer.code}` : buffer.code;
+	const source = raisePrecision(common ? `${common}\n${buffer.code}` : buffer.code);
 	return declaresEs3(source) ? `${ES3_VERSION}\n#line 1\n${source.replace(ES3_VERSION_RE, '')}` : source;
 }
