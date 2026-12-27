@@ -1070,7 +1070,8 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 			})();
 			if (!sections) return null;
 			return {
-				contents: sections.map((value) => ({ isTrusted: true, supportThemeIcons: true, value })),
+				/** Hovers show comments written by the shader's author, only the go-to-position links may run a command. */
+				contents: sections.map((value) => ({ isTrusted: { enabledCommands: [GOTO_POSITION_COMMAND_ID] }, supportThemeIcons: true, value })),
 				range: new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn),
 			};
 		},
