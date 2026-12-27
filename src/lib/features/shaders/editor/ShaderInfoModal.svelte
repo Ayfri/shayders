@@ -70,7 +70,15 @@
 		{:else}
 			<div class="flex flex-col gap-1.5">
 				{@render fieldLabel('Name', 'shader-name')}
-				<input id="shader-name" type="text" bind:value={nameDraft} maxlength={SHADER_NAME_MAX_LENGTH} placeholder="Untitled Shader" class="field bg-background px-3 py-2" />
+				<input
+					id="shader-name"
+					type="text"
+					bind:value={nameDraft}
+					onkeydown={(event) => event.key === 'Enter' && apply()}
+					maxlength={SHADER_NAME_MAX_LENGTH}
+					placeholder="Untitled Shader"
+					class="field bg-background px-3 py-2"
+				/>
 			</div>
 
 			<div class="flex flex-col gap-1.5">

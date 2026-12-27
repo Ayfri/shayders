@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { CircleAlert, Maximize2, Minimize2 } from '@lucide/svelte';
+	import { CircleAlert } from '@lucide/svelte';
+	import ShaderCanvasControls from '#features/shaders/canvas/ShaderCanvasControls.svelte';
 	import ShaderCanvasToolbar from '#features/shaders/canvas/ShaderCanvasToolbar.svelte';
-	import { editorSettings, RENDER_QUALITIES, renderPixelRatio } from '#features/shaders/editor/editor-settings.svelte.js';
+	import { editorSettings, renderPixelRatio } from '#features/shaders/editor/editor-settings.svelte.js';
 	import { FULLSCREEN_TOGGLE_KEY } from '#features/shaders/model/shader-domain.js';
 	import { CanvasRecorder, captureFileName, downloadBlob } from '#features/shaders/canvas/canvas-capture.svelte.js';
 	import { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
@@ -152,15 +153,11 @@
 			api={graphicsApiOf(language, buffers)}
 			{authorId}
 			{authorName}
-			{buildTime}
-			{canRecordVideo}
-			{captureScreenshot}
+			isRecording={recorder.isRecording}
 			{isSavingLocally}
-			{recorder}
 			{onApiChange}
 			{onFork}
 			{onOpenInfo}
-			{toggleRecording}
 			{viewOnly}
 		/>
 	{/if}
@@ -183,33 +180,16 @@
 			></canvas>
 		{/key}
 
-		<div class="absolute bottom-3 right-3 flex items-center gap-1 text-white drop-shadow-[0_1px_4px_rgb(0_0_0/0.95)] *:rounded *:opacity-10 *:transition-opacity *:duration-200 group-hover:*:opacity-50 *:hover:opacity-80! *:focus-visible:opacity-80 pointer-coarse:*:opacity-60">
-			<select
-				bind:value={editorSettings.renderQuality}
-				disabled={recorder.isRecording}
-				class="appearance-none bg-transparent p-1.5 text-xs font-medium pointer-coarse:p-2.5"
-				title="Render quality, a lower one makes heavy shaders faster"
-				aria-label="Render quality"
-			>
-				{#each RENDER_QUALITIES as [value, label] (value)}
-					<option {value} class="bg-panel text-foreground">{label}</option>
-				{/each}
-			</select>
-			{#if canFullscreen}
-				<button
-					onclick={toggleFullscreen}
-					class="p-1.5 pointer-coarse:p-2.5"
-					title={isFullscreen ? 'Quit fullscreen (F)' : 'Fullscreen (F)'}
-					aria-label={isFullscreen ? 'Quit fullscreen' : 'Fullscreen'}
-				>
-					{#if isFullscreen}
-						<Minimize2 size={18} />
-					{:else}
-						<Maximize2 size={18} />
-					{/if}
-				</button>
-			{/if}
-		</div>
+		<ShaderCanvasControls
+			{buildTime}
+			{canFullscreen}
+			{canRecordVideo}
+			{captureScreenshot}
+			{isFullscreen}
+			{recorder}
+			{toggleFullscreen}
+			{toggleRecording}
+		/>
 	</div>
 
 	{#if error}
