@@ -36,6 +36,7 @@ Access these uniforms in your shaders:
 
 ### 🌐 Community Features
 - **Shader sharing** - Publish, fork and discover community shaders
+- **Local drafts** - Without an account, Save keeps the shader in the browser and `/new` reopens it
 - **Search** - Find shaders and creators
 - **User profiles** - View shaders by author
 - **Live previews** on shader cards

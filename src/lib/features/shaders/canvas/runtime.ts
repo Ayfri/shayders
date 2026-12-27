@@ -24,6 +24,7 @@ interface RuntimeOptions {
 	getCanvas: () => HTMLCanvasElement | null;
 	getChannels: () => ChannelEntry[];
 	getBufferPreviewsEnabled: () => boolean;
+	onWebcamError: () => void;
 	updateBuildTime: (value: number) => void;
 	updateError: (value: string) => void;
 	updateThumbnails: (value: Record<string, string>) => void;
@@ -103,6 +104,7 @@ export class ShaderCanvasRuntime {
 		this.channelTextures = new ChannelTextureManager(
 			() => this.options.getChannels(),
 			() => this.gl,
+			{ onWebcamError: () => this.options.onWebcamError() },
 		);
 	}
 
@@ -151,7 +153,10 @@ export class ShaderCanvasRuntime {
 			preserveDrawingBuffer: false,
 			stencil: false,
 		});
-		if (!this.gl) return;
+		if (!this.gl) {
+			this.options.updateError('WebGL is not available, turn on hardware acceleration in your browser settings to see the preview.');
+			return;
+		}
 
 		enableShaderExtensions(this.gl);
 		if (this.gl.getExtension('OES_texture_float')) {

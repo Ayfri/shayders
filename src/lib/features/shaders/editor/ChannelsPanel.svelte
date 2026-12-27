@@ -17,11 +17,13 @@
 	interface Props {
 		buffers?: ShaderBuffer[];
 		channels: ChannelEntry[];
+		onAllowWebcam: () => void;
 		onChannelChange?: (channel: ChannelEntry) => void;
 		thumbnails?: Record<string, string>;
+		webcamAllowed: boolean;
 	}
 
-	let { buffers = [], channels, onChannelChange, thumbnails = {} }: Props = $props();
+	let { buffers = [], channels, onAllowWebcam, onChannelChange, thumbnails = {}, webcamAllowed }: Props = $props();
 
 	const EMPTY_BINARY_ASSET_FIELDS = {
 		durationSeconds: null,
@@ -81,6 +83,7 @@
 	}
 
 	$effect(() => {
+		if (!webcamAllowed) return;
 		for (const id of CHANNEL_SLOT_IDS) {
 			if (channelMap.get(id)?.type !== 'webcam' || webcamStreams[id] || pendingWebcams.has(id)) continue;
 			pendingWebcams.add(id);
@@ -133,7 +136,8 @@
 	}
 </script>
 
-<div class="grid max-h-96 shrink-0 grid-cols-2 gap-2 overflow-y-auto border-b border-border bg-panel p-3">
+<!-- Capped to a third of the panel like Built-ins, so the code keeps the last third when both are open. -->
+<div class="grid max-h-1/3 shrink-0 grid-cols-2 gap-2 overflow-y-auto border-b border-border bg-panel p-3">
 	{#if !auth.isLoggedIn}
 		<div class="col-span-2 rounded border border-border bg-background/60 px-2 py-1.5 text-10 leading-relaxed text-muted">
 			Images are still optimized in a worker, but uploads stay local until you log in. Buffer and webcam channels still work normally.
@@ -150,7 +154,10 @@
 			onAssignBuffer={(buffer) => replaceChannel(id, { bufferId: buffer.id, name: buffer.label, type: 'buffer', url: null })}
 			onClear={() => replaceChannel(id, { bufferId: null, name: null, type: null, url: null })}
 			onFileChange={(event) => handleFile(id, event)}
-			onStartWebcam={() => replaceChannel(id, { bufferId: null, name: 'Webcam', type: 'webcam', url: 'webcam' })}
+			onStartWebcam={() => {
+				replaceChannel(id, { bufferId: null, name: 'Webcam', type: 'webcam', url: 'webcam' });
+				onAllowWebcam();
+			}}
 			onUpdateChannel={(channel) => onChannelChange?.(channel)}
 			{thumbnails}
 			uploadError={message?.error ? message.text : ''}

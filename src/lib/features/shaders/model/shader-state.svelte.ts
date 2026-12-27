@@ -3,9 +3,10 @@ import type { ShaderVisibility } from '#features/shaders/model/shader-visibility
 
 /** Metadata of the shader open in the editor, one instance per editor so SSR renders the real name and requests never share it. */
 export class ShaderState {
+	/** Request in flight, saving and forking never overlap. */
+	public activity = $state<'forking' | 'saving' | null>(null);
 	public currentShaderId = $state<string | null>(null);
 	public description = $state('');
-	public isSaving = $state(false);
 	public name = $state('');
 	public visiblity = $state<ShaderVisibility>('public');
 
@@ -14,11 +15,6 @@ export class ShaderState {
 		this.description = init.description ?? '';
 		this.name = init.name ?? 'Untitled Shader';
 		this.visiblity = init.visiblity ?? 'public';
-	}
-
-	/** Changes whenever a saved field changes, compared against a snapshot to detect unsaved edits. */
-	public get metaKey(): string {
-		return `${this.name}\n${this.description}\n${this.visiblity}`;
 	}
 }
 

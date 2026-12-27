@@ -67,8 +67,8 @@
 </script>
 
 {#snippet removeButton()}
-	<button type="button" onclick={onClear} class="shrink-0 p-0.5 text-subtle transition-colors hover:text-red-400" title="Remove channel" aria-label="Remove channel">
-		<X size={10} />
+	<button type="button" onclick={onClear} class="shrink-0 p-1 text-subtle transition-colors hover:text-red-400 pointer-coarse:p-2" title="Remove channel" aria-label="Remove channel">
+		<X size={12} />
 	</button>
 {/snippet}
 
@@ -152,7 +152,7 @@
 		{#if channel?.type === 'webcam'}
 			<span class="flex-1 truncate text-xs text-accent/70">Webcam</span>
 			{@render removeButton()}
-			<button type="button" onclick={onStartWebcam} class="shrink-0 p-1 text-accent transition-colors" title="Webcam active" aria-label="Restart webcam">
+			<button type="button" onclick={onStartWebcam} class="shrink-0 p-1 text-accent transition-colors pointer-coarse:p-2" title="Restart webcam" aria-label="Restart webcam">
 				<Webcam size={14} />
 			</button>
 		{:else if channel?.name}
@@ -160,7 +160,7 @@
 			{@render removeButton()}
 		{:else}
 			<span class="text-xs text-subtle">-</span>
-			<button type="button" onclick={onStartWebcam} class="ml-auto shrink-0 p-1 text-subtle transition-colors hover:text-accent" title="Use webcam" aria-label="Use webcam">
+			<button type="button" onclick={onStartWebcam} class="ml-auto shrink-0 p-1 text-subtle transition-colors hover:text-accent pointer-coarse:p-2" title="Use webcam" aria-label="Use webcam">
 				<Webcam size={14} />
 			</button>
 		{/if}

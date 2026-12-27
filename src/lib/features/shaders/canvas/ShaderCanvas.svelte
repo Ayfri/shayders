@@ -3,7 +3,6 @@
 	import { CircleAlert, Maximize2, Minimize2 } from '@lucide/svelte';
 	import ShaderCanvasToolbar from '#features/shaders/canvas/ShaderCanvasToolbar.svelte';
 	import { editorSettings } from '#features/shaders/editor/editor-settings.svelte.js';
-	import ShaderInfoModal from '#features/shaders/editor/ShaderInfoModal.svelte';
 	import { FULLSCREEN_TOGGLE_KEY } from '#features/shaders/model/shader-domain.js';
 	import { CanvasRecorder, captureFileName, downloadBlob } from '#features/shaders/canvas/canvas-capture.svelte.js';
 	import { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
@@ -18,6 +17,8 @@
 		error?: string;
 		isSavingLocally?: boolean;
 		onFork?: () => void;
+		onOpenInfo: () => void;
+		onWebcamError: () => void;
 		thumbnails?: Record<string, string>;
 		uniformValues?: Record<string, string>;
 		viewOnly?: boolean;
@@ -31,15 +32,17 @@
 		error = $bindable(''),
 		isSavingLocally = false,
 		onFork,
-		thumbnails = $bindable({}),
+		onOpenInfo,
+		onWebcamError,
+		thumbnails =$bindable({}),
 		uniformValues = $bindable({}),
 		viewOnly = false,
 	}: Props = $props();
 
 	let buildTime = $state(0);
-	/** Resolved on mount, SSR has no MediaRecorder to ask. */
+	/** Resolved on mount like `canRecordVideo`, SSR has no browser to ask. iPhones only allow fullscreen on videos. */
+	let canFullscreen = $state(false);
 	let canRecordVideo = $state(false);
-	let infosOpen = $state(false);
 	let isFullscreen = $state(false);
 	let canvas: HTMLCanvasElement | null = null;
 	let wrapper: HTMLDivElement | null = null;
@@ -52,6 +55,7 @@
 		getCanvas: () => canvas,
 		getChannels: () => channels,
 		getBufferPreviewsEnabled: () => editorSettings.bufferPreviews,
+		onWebcamError: () => onWebcamError(),
 		updateBuildTime: (value) => (buildTime = value),
 		updateError: (value) => (error = value),
 		updateThumbnails: (value) => (thumbnails = value),
@@ -60,7 +64,7 @@
 
 	function isEditingField(element: Element | null): boolean {
 		return element instanceof HTMLElement
-			&& (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable || element.closest('.monaco-editor') !== null);
+			&& (element.isContentEditable || element.closest('input, select, textarea, dialog, .monaco-editor') !== null);
 	}
 
 	async function captureScreenshot(): Promise<void> {
@@ -74,6 +78,7 @@
 	}
 
 	function handleDocumentKeydown(event: KeyboardEvent): void {
+		if (!canFullscreen || event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.key.toLowerCase() !== FULLSCREEN_TOGGLE_KEY || isEditingField(document.activeElement)) return;
 		event.preventDefault();
 		void toggleFullscreen();
@@ -110,6 +115,7 @@
 	/** Mounting reads buffers, channels and settings, untracked so editing them never remounts the WebGL runtime. */
 	function attachRuntime(element: HTMLCanvasElement) {
 		canvas = element;
+		canFullscreen = document.fullscreenEnabled;
 		canRecordVideo = CanvasRecorder.mimeType !== undefined;
 		untrack(() => runtime.mount(element));
 		return () => {
@@ -133,7 +139,7 @@
 			{isSavingLocally}
 			{recorder}
 			{onFork}
-			onOpenInfo={() => (infosOpen = true)}
+			{onOpenInfo}
 			{toggleRecording}
 			{viewOnly}
 		/>
@@ -155,26 +161,26 @@
 			onpointerleave={() => runtime.setMouseDown(false)}
 		></canvas>
 
-		<button
-			onclick={toggleFullscreen}
-			class="absolute bottom-3 right-3 rounded p-1.5 text-white opacity-10 drop-shadow-[0_1px_4px_rgb(0_0_0/0.95)] transition-opacity duration-200 group-hover:opacity-50 hover:opacity-80! pointer-coarse:opacity-60"
-			title={isFullscreen ? 'Quit fullscreen (F)' : 'Fullscreen (F)'}
-			aria-label={isFullscreen ? 'Quit fullscreen' : 'Fullscreen'}
-		>
-			{#if isFullscreen}
-				<Minimize2 size={18} />
-			{:else}
-				<Maximize2 size={18} />
-			{/if}
-		</button>
+		{#if canFullscreen}
+			<button
+				onclick={toggleFullscreen}
+				class="absolute bottom-3 right-3 rounded p-1.5 text-white opacity-10 drop-shadow-[0_1px_4px_rgb(0_0_0/0.95)] transition-opacity duration-200 group-hover:opacity-50 hover:opacity-80! focus-visible:opacity-80 pointer-coarse:p-2.5 pointer-coarse:opacity-60"
+				title={isFullscreen ? 'Quit fullscreen (F)' : 'Fullscreen (F)'}
+				aria-label={isFullscreen ? 'Quit fullscreen' : 'Fullscreen'}
+			>
+				{#if isFullscreen}
+					<Minimize2 size={18} />
+				{:else}
+					<Maximize2 size={18} />
+				{/if}
+			</button>
+		{/if}
 	</div>
 
 	{#if error}
-		<div class="absolute inset-x-0 bottom-0 flex max-h-1/2 items-start gap-2 overflow-y-auto border-t border-red-500 bg-red-950/15 px-4 py-1.5">
+		<div class="absolute inset-x-0 bottom-0 flex max-h-1/2 items-start gap-2 overflow-y-auto border-t border-red-500 bg-red-950/90 px-4 py-1.5">
 			<CircleAlert size={11} class="mt-1 shrink-0 text-red-400" />
-			<pre class="m-0 whitespace-pre-wrap font-mono text-xs leading-normal text-red-400">{error}</pre>
+			<pre class="m-0 whitespace-pre-wrap font-mono text-xs leading-normal text-red-300">{error}</pre>
 		</div>
 	{/if}
 </div>
-
-<ShaderInfoModal bind:open={infosOpen} readonly={viewOnly} />

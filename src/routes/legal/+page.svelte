@@ -110,7 +110,7 @@
 				{@render heading(4)}
 				<ul>
 					<li><code>shayders_auth</code>: a cookie that keeps you signed in for up to 30 days, strictly necessary, set only when you log in.</li>
-					<li><code>shayders_draft</code> and <code>shayders:editorSettings</code>: your unsaved editor draft and editor preferences, kept in your browser's local storage and never sent to the server.</li>
+					<li><code>shayders_draft</code> and <code>shayders:editorSettings</code>: your unsaved editor drafts and editor preferences, kept in your browser's local storage and never sent to the server.</li>
 					<li>
 						Google Analytics: audience measurement cookies (<code>_ga</code>, <code>_ga_*</code>) set by Google LLC to count visits and see which pages are used.
 						You can block them with your browser settings or the <a href="https://tools.google.com/dlpage/gaoptout" target="_blank" rel="noopener noreferrer">Google Analytics opt-out add-on</a>.

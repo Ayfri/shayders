@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { SvelteSet } from 'svelte/reactivity';
-	import { ChevronLeft, ChevronRight, Code, Copy, Layers, type LucideIcon, Pencil, Play, Plus, Save, Settings, Trash2, Tv2, X } from '@lucide/svelte';
+	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { browser } from '$app/env';
+	import { ChevronLeft, ChevronRight, Code, Copy, EllipsisVertical, Layers, type LucideIcon, Pencil, Play, Plus, Save, Settings, Trash, TvMinimal } from '@lucide/svelte';
 	import { convertFromShadertoy, isShadertoyShader } from '#features/shaders/model/shadertoy-converter.js';
 	import GlslEditor from '#features/shaders/editor/GlslEditor.svelte';
 	import BuiltinsPanel from '#features/shaders/editor/BuiltinsPanel.svelte';
@@ -14,6 +15,7 @@
 	import { auth } from '#features/auth/auth-client.svelte.js';
 	import { canAddUserBuffer } from '#features/shaders/editor/buffers.js';
 	import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
+	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 
 	interface Props {
 		value: string;
@@ -35,10 +37,13 @@
 		onRemoveBuffer?: (id: string) => void;
 		onRenameBuffer?: (id: string, label: string) => void;
 		onDuplicateBuffer?: (id: string) => void;
+		onAllowWebcam: () => void;
 		onChannelChange?: (ch: ChannelEntry) => void;
 		onSave?: () => void;
-		isSaving?: boolean;
+		/** True for a moment after a save, the button confirms it. */
+		justSaved?: boolean;
 		viewOnly?: boolean;
+		webcamAllowed: boolean;
 	}
 
 	let {
@@ -61,14 +66,20 @@
 		onRemoveBuffer,
 		onRenameBuffer,
 		onDuplicateBuffer,
+		onAllowWebcam,
 		onChannelChange,
 		onSave,
-		isSaving = false,
+		justSaved = false,
 		viewOnly = false,
+		webcamAllowed,
 	}: Props = $props();
 
+	const shaderState = getShaderState();
+
 	/** Context menu box, used to keep it inside the viewport. */
-	const CONTEXT_MENU_SIZE = { height: 120, width: 176 };
+	const CONTEXT_MENU_SIZE = { height: 160, width: 176 };
+	/** Same query as the `wide` variant in `layout.css`. */
+	const sideBySide = new MediaQuery('(width >= 64rem) or ((orientation: landscape) and (width >= 36rem) and (height < 32rem))', true);
 
 	let isDragging = $state(false);
 	let channelsOpen = $state(false);
@@ -83,31 +94,34 @@
 
 	let dragStartPointer = 0;
 	let dragStartSize = 0;
+	let menuOpener: HTMLElement | null = null;
+	let panel = $state.raw<HTMLElement>();
 
-	/** Matches the `lg` breakpoint where ShaderEditorPage switches from stacked to side by side. */
-	const vertical = $derived(viewportWidth < 1024);
 	/** Stacked, the panel always leaves room for the header, the gutter and a usable canvas strip. */
-	const maxSize = $derived(vertical ? Math.min(viewportHeight * 0.75, viewportHeight - 220) : viewportWidth * 0.75);
+	const maxSize = $derived(sideBySide.current ? viewportWidth * 0.75 : Math.min(viewportHeight * 0.75, viewportHeight - 220));
+	const saveLabel = $derived.by(() => {
+		if (shaderState.activity === 'saving') return 'Saving…';
+		if (justSaved) return auth.isLoggedIn ? 'Saved' : 'Draft saved';
+		return 'Save';
+	});
 	const hasCommon = $derived(buffers.some((buffer) => buffer.id === 'common'));
 	const canAddBuffer = $derived(canAddUserBuffer(buffers));
 	const isShadertoy = $derived(isShadertoyShader(value));
 	const showConvertModal = $derived(isShadertoy && !declinedConversions.has(activeBufferId));
 
 	/** Stacked viewers start with the code hidden so the shader gets the screen, switching layout applies that default again. */
-	let visible = $derived(!(viewOnly && vertical && viewportWidth > 0));
-	/** Size picked by dragging, dropped on a layout switch since a width doesn't make sense as a height. */
+	let visible = $derived(!viewOnly || sideBySide.current);
+	/** Size picked by dragging, dropped on a layout switch since a width doesn't make sense as a height. The default half comes from CSS so SSR gets it right. */
 	let draggedSize = $derived.by<number | null>(() => {
-		void vertical;
+		void sideBySide.current;
 		return null;
 	});
 	/** Width side by side, height when stacked. */
-	const size = $derived(Math.min(draggedSize ?? (vertical ? viewportHeight : viewportWidth) * 0.5, maxSize));
+	const size = $derived(draggedSize === null ? undefined : `${Math.min(draggedSize, maxSize)}px`);
 
-	function openContextMenu(event: MouseEvent, buffer: ShaderBuffer) {
-		if (buffer.id === 'image') return;
-		event.preventDefault();
-		event.stopPropagation();
-		contextMenu = { bufferId: buffer.id, bufferLabel: buffer.label, x: event.clientX, y: event.clientY };
+	function openContextMenu(buffer: ShaderBuffer, x: number, y: number) {
+		menuOpener = document.activeElement as HTMLElement | null;
+		contextMenu = { bufferId: buffer.id, bufferLabel: buffer.label, x, y };
 	}
 
 	function startRename(id: string, label: string) {
@@ -126,16 +140,17 @@
 	}
 
 	function startDrag(event: PointerEvent) {
+		if (!panel) return;
 		event.preventDefault();
 		isDragging = true;
-		dragStartPointer = vertical ? event.clientY : event.clientX;
-		dragStartSize = size;
+		dragStartPointer = sideBySide.current ? event.clientX : event.clientY;
+		dragStartSize = sideBySide.current ? panel.offsetWidth : panel.offsetHeight;
 	}
 
 	function handleWindowPointermove(event: PointerEvent) {
 		if (!isDragging) return;
-		const delta = dragStartPointer - (vertical ? event.clientY : event.clientX);
-		draggedSize = Math.max(vertical ? 100 : 240, Math.min(maxSize, dragStartSize + delta));
+		const delta = dragStartPointer - (sideBySide.current ? event.clientX : event.clientY);
+		draggedSize = Math.max(sideBySide.current ? 240 : 100, Math.min(maxSize, dragStartSize + delta));
 	}
 </script>
 
@@ -150,7 +165,8 @@
 {#snippet menuItem(label: string, Icon: LucideIcon, onclick: () => void, danger = false)}
 	<button
 		{onclick}
-		class={['flex w-full items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-surface', danger ? 'text-red-400' : 'text-foreground hover:text-accent']}
+		role="menuitem"
+		class={['flex w-full items-center gap-2.5 px-3 py-1.5 pointer-coarse:py-3 text-left transition-colors hover:bg-surface', danger ? 'text-red-400' : 'text-foreground hover:text-accent']}
 	>
 		<Icon size={12} />
 		{label}
@@ -160,14 +176,15 @@
 {#if !visible}
 	<button
 		onclick={() => (visible = true)}
-		class="flex h-10 w-full shrink-0 items-center justify-center gap-2 border-t border-border bg-panel text-xs text-muted transition-colors hover:bg-surface hover:text-accent lg:h-full lg:w-8 lg:border-l lg:border-t-0"
+		class="flex h-10 w-full shrink-0 items-center justify-center gap-2 border-t border-border bg-panel text-xs text-muted transition-colors hover:bg-surface hover:text-accent wide:h-full wide:w-8 wide:border-l wide:border-t-0"
 		title="Show editor"
+		aria-label="Show code"
 	>
-		<ChevronLeft size={16} class="rotate-90 lg:rotate-0" />
-		<span class="lg:hidden">Show code</span>
+		<ChevronLeft size={16} class="rotate-90 wide:rotate-0" />
+		<span class="wide:hidden">Show code</span>
 	</button>
 {:else}
-	{#if !vertical}
+	{#if sideBySide.current}
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			class={['w-1.5 shrink-0 cursor-col-resize touch-none transition-colors', isDragging ? 'bg-accent/70' : 'bg-border hover:bg-accent/50']}
@@ -187,7 +204,16 @@
 		</div>
 	{/if}
 
-	<div class="flex min-w-0 max-w-full shrink-0 flex-col overflow-hidden bg-surface" style:width={vertical ? undefined : `${size}px`} style:height={vertical ? `${size}px` : undefined}>
+	<!-- The server can't tell the layout, so its HTML hides the code of view-only shaders on stacked screens until hydration removes it. -->
+	<div
+		bind:this={panel}
+		class={[
+			'h-[min(50dvh,100dvh-220px)] min-w-0 max-w-full shrink-0 flex-col overflow-hidden bg-surface wide:h-auto wide:w-1/2',
+			viewOnly && !browser ? 'hidden wide:flex' : 'flex',
+		]}
+		style:width={sideBySide.current ? size : undefined}
+		style:height={sideBySide.current ? undefined : size}
+	>
 		<div role="tablist" aria-label="Buffers" class="flex shrink-0 items-stretch overflow-x-auto overflow-y-hidden border-b border-border bg-panel">
 			{#each buffers as buffer (buffer.id)}
 				{const isActive = $derived(activeBufferId === buffer.id)}
@@ -197,9 +223,13 @@
 					aria-selected={isActive}
 					tabindex="0"
 					onclick={() => onTabChange?.(buffer.id)}
-					oncontextmenu={(event) => openContextMenu(event, buffer)}
+					oncontextmenu={(event) => {
+						if (buffer.id === 'image') return;
+						event.preventDefault();
+						openContextMenu(buffer, event.clientX, event.clientY);
+					}}
 					onkeydown={(event) => {
-						if (event.key !== 'Enter' && event.key !== ' ') return;
+						if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
 						event.preventDefault();
 						onTabChange?.(buffer.id);
 					}}
@@ -244,13 +274,15 @@
 						<button
 							onclick={(event) => {
 								event.stopPropagation();
-								onRemoveBuffer?.(buffer.id);
+								const { bottom, left } = event.currentTarget.getBoundingClientRect();
+								openContextMenu(buffer, left, bottom);
 							}}
-							class="ml-0.5 rounded p-0.5 opacity-0 transition-all hover:text-red-400 hover:opacity-100! group-hover:opacity-60 pointer-coarse:opacity-60"
-							title="Remove {buffer.label}"
-							aria-label="Remove {buffer.label}"
+							aria-haspopup="menu"
+							class="-mr-1 rounded p-1 opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100 pointer-coarse:p-2"
+							title="Rename, duplicate or remove"
+							aria-label="Actions for {buffer.label}"
 						>
-							<X size={10} />
+							<EllipsisVertical size={12} />
 						</button>
 					{/if}
 				</div>
@@ -278,56 +310,61 @@
 			</button>
 		</div>
 
-		<div class="flex shrink-0 items-center gap-1 border-b border-border bg-panel px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
-			<button
-				onclick={() => (showSettings = true)}
-				title="Editor settings"
-				aria-label="Editor settings"
-				class="flex size-6 items-center justify-center rounded text-muted transition-colors hover:bg-border hover:text-foreground"
-			>
-				<Settings size={14} />
-			</button>
-			<span class="mr-auto hidden font-mono text-xs text-subtle sm:inline">Ctrl+Enter</span>
-			<Button
-				onclick={() => (channelsOpen = !channelsOpen)}
-				aria-pressed={channelsOpen}
-				variant={channelsOpen ? 'accent' : 'ghost'}
-				size="toolbar"
-				mono
-				title="Toggle channels"
-			>
-				<Tv2 size={12} />
-				<span class="hidden min-[360px]:inline">Channels</span>
-			</Button>
-			<Button onclick={onRun} variant="accent" size="toolbar" mono>
-				<Play size={12} />
-				Run
-			</Button>
-			{#if !viewOnly}
-				<Button
-					onclick={onSave}
-					disabled={isSaving}
-					variant="ghost"
-					size="toolbar"
-					mono
-					title={auth.isLoggedIn ? 'Save shader (Ctrl+S)' : 'Save locally (Ctrl+S)'}
+		<div class="@container shrink-0 border-b border-border bg-panel">
+			<div class="flex items-center gap-1 px-2 py-1 @md:gap-2 @md:px-3 @md:py-1.5">
+				<button
+					onclick={() => (showSettings = true)}
+					title="Editor settings"
+					aria-label="Editor settings"
+					class="mr-auto flex size-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-border hover:text-foreground pointer-coarse:size-9"
 				>
-					<Save size={12} />
-					{isSaving ? 'Saving…' : 'Save'}
+					<Settings size={14} />
+				</button>
+				<span class="hidden font-mono text-xs text-subtle @lg:inline pointer-coarse:hidden">Ctrl+Enter</span>
+				<Button
+					onclick={() => (channelsOpen = !channelsOpen)}
+					aria-pressed={channelsOpen}
+					variant={channelsOpen ? 'accent' : 'ghost'}
+					size="toolbar"
+					class="pointer-coarse:min-h-9"
+					mono
+					title="Toggle channels"
+					aria-label="Channels"
+				>
+					<TvMinimal size={12} />
+					<span class="hidden @xs:inline">Channels</span>
 				</Button>
-			{/if}
-			<button
-				onclick={() => (visible = false)}
-				class="flex size-6 items-center justify-center rounded text-muted transition-colors hover:bg-border hover:text-foreground"
-				title="Hide editor"
-				aria-label="Hide editor"
-			>
-				<ChevronRight size={14} class="rotate-90 lg:rotate-0" />
-			</button>
+				<Button onclick={onRun} variant="accent" size="toolbar" class="pointer-coarse:min-h-9" mono title="Run (Ctrl+Enter)">
+					<Play size={12} />
+					Run
+				</Button>
+				{#if !viewOnly}
+					<Button
+						onclick={onSave}
+						disabled={shaderState.activity !== null}
+						variant="ghost"
+						size="toolbar"
+						class="pointer-coarse:min-h-9"
+						mono
+						title={auth.isLoggedIn ? 'Save shader (Ctrl+S)' : 'Save locally (Ctrl+S)'}
+					>
+						<Save size={12} />
+						<span aria-live="polite">{saveLabel}</span>
+					</Button>
+				{/if}
+				<button
+					onclick={() => (visible = false)}
+					class="flex size-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-border hover:text-foreground pointer-coarse:size-9"
+					title="Hide editor"
+					aria-label="Hide editor"
+				>
+					<ChevronRight size={14} class="rotate-90 wide:rotate-0" />
+				</button>
+			</div>
 		</div>
 
 		{#if channelsOpen}
-			<ChannelsPanel {channels} {onChannelChange} {buffers} {thumbnails} />
+			<ChannelsPanel {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
 		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {onPreview} {onRun} onBufferFocus={onTabChange} />
 		<BuiltinsPanel {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
@@ -347,7 +384,14 @@
 		}}
 	></div>
 	<div
+		{@attach (menu) => menu.querySelector('button')?.focus()}
 		role="menu"
+		tabindex="-1"
+		onkeydown={(event) => {
+			if (event.key !== 'Escape') return;
+			contextMenu = null;
+			menuOpener?.focus();
+		}}
 		class="fixed z-50 min-w-40 rounded border border-border bg-panel py-1 text-xs shadow-xl"
 		style:left="{Math.min(contextMenu.x, viewportWidth - CONTEXT_MENU_SIZE.width)}px"
 		style:top="{Math.min(contextMenu.y, viewportHeight - CONTEXT_MENU_SIZE.height)}px"
@@ -360,7 +404,7 @@
 			})}
 		{/if}
 		<div class="my-1 border-t border-border"></div>
-		{@render menuItem('Remove', Trash2, () => {
+		{@render menuItem('Remove', Trash, () => {
 			onRemoveBuffer?.(bufferId);
 			contextMenu = null;
 		}, true)}

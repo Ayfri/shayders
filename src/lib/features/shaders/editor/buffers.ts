@@ -1,7 +1,7 @@
 import { defaultBufferShader, defaultCommonCode, defaultImageShader } from '#features/shaders/model/default-shaders.js';
 import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 import { createEmptyChannels, type ChannelEntry, type ShaderBuffer } from '#features/shaders/model/shader-content.js';
-import { addUniformLine, removeUniformLine } from './uniforms';
+import { addUniformLine, removeBufferUniform, removeUniformLine } from './uniforms';
 
 export const DEFAULT_IMAGE_BUFFER = {
 	code: defaultImageShader,
@@ -55,18 +55,13 @@ export function applyChannelUniform(buffers: ShaderBuffer[], channelId: number, 
 	});
 }
 
-export function duplicateBufferAfter(buffers: ShaderBuffer[], id: string): { activeBufferId: string; buffers: ShaderBuffer[] } {
+/** The copy goes last, anywhere else it would shift the `uBufferX` name of every buffer after it. */
+export function duplicateUserBuffer(buffers: ShaderBuffer[], id: string): { activeBufferId: string; buffers: ShaderBuffer[] } {
 	const source = buffers.find((buffer) => buffer.id === id);
 	if (!source) return { activeBufferId: id, buffers };
 
 	const activeBufferId = `buf${findNextBufferIndex(buffers)}`;
-	const nextBuffers = [...buffers];
-	nextBuffers.splice(nextBuffers.findIndex((buffer) => buffer.id === id) + 1, 0, {
-		code: source.code,
-		id: activeBufferId,
-		label: `${source.label} copy`,
-	});
-	return { activeBufferId, buffers: nextBuffers };
+	return { activeBufferId, buffers: [...buffers, { code: source.code, id: activeBufferId, label: `${source.label} copy` }] };
 }
 
 export function resolveInitialBuffers(initialBuffers?: ShaderBuffer[]): ShaderBuffer[] {
@@ -82,18 +77,12 @@ export function removeUserBuffer(
 	activeBufferId: string,
 	id: string,
 ): { activeBufferId: string; buffers: ShaderBuffer[] } {
-	const userBuffers = listUserBuffers(buffers);
-	const removedIndex = userBuffers.findIndex((buffer) => buffer.id === id);
-	const removedUniform = removedIndex >= 0 ? BUFFER_UNIFORM_NAMES[removedIndex] : null;
+	const removedIndex = listUserBuffers(buffers).findIndex((buffer) => buffer.id === id);
+	const remaining = buffers.filter((buffer) => buffer.id !== id);
 
 	return {
 		activeBufferId: activeBufferId === id ? 'image' : activeBufferId,
-		buffers: buffers
-			.filter((buffer) => buffer.id !== id)
-			.map((buffer) => {
-				if (buffer.id === 'common' || !removedUniform) return buffer;
-				return { ...buffer, code: removeUniformLine(buffer.code, removedUniform) };
-			}),
+		buffers: removedIndex < 0 ? remaining : remaining.map((buffer) => ({ ...buffer, code: removeBufferUniform(buffer.code, removedIndex) })),
 	};
 }
 

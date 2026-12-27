@@ -26,7 +26,7 @@
 	const GOTO_POSITION_COMMAND_ID = '__glslGotoPosition';
 	const WORKSPACE_SCHEME = 'glsl-buffer';
 
-	/** Phones get their few columns back, these override the user settings only below the `sm` breakpoint. */
+	/** Phones get their few columns back in both orientations, these override the user settings only there. */
 	const COMPACT_OPTIONS: Monaco.editor.IEditorOptions = {
 		folding: false,
 		lineDecorationsWidth: 10,
@@ -34,7 +34,7 @@
 		minimap: { enabled: false },
 		stickyScroll: { enabled: false },
 	};
-	const compact = new MediaQuery('max-width: 639px');
+	const compact = new MediaQuery('(width < 40rem) or (height < 32rem)');
 
 	function monacoOptions(): Monaco.editor.IEditorOptions {
 		return { ...settingsToMonaco(editorSettings), ...(compact.current ? COMPACT_OPTIONS : {}) };

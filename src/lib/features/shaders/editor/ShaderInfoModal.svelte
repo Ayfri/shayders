@@ -3,13 +3,17 @@
 	import Modal from '#components/ui/Modal.svelte';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 	import { getVisibilityOption, type ShaderVisibility, VISIBILITY_OPTIONS } from '#features/shaders/model/shader-visibility.js';
+	import { SHADER_DESCRIPTION_MAX_LENGTH, SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js';
 
 	interface Props {
-		open?: boolean;
+		onClose: () => void;
+		/** Set for the first save, the modal then applies the fields and saves in one click. */
+		onSave?: () => void;
+		open: boolean;
 		readonly?: boolean;
 	}
 
-	let { open = $bindable(false), readonly = false }: Props = $props();
+	let { onClose, onSave, open, readonly = false }: Props = $props();
 
 	const shaderState = getShaderState();
 
@@ -24,7 +28,9 @@
 		shaderState.name = nameDraft;
 		shaderState.description = descriptionDraft;
 		shaderState.visiblity = visibilityDraft;
-		open = false;
+		const save = onSave;
+		onClose();
+		save?.();
 	}
 </script>
 
@@ -36,7 +42,7 @@
 	{/if}
 {/snippet}
 
-<Modal {open} onClose={() => (open = false)} title="Shader info">
+<Modal {open} {onClose} title={onSave ? 'Save shader' : 'Shader info'}>
 	<div class="flex flex-col gap-5 p-5">
 		{#if readonly}
 			<div class="flex flex-col gap-1.5">
@@ -64,7 +70,7 @@
 		{:else}
 			<div class="flex flex-col gap-1.5">
 				{@render fieldLabel('Name', 'shader-name')}
-				<input id="shader-name" type="text" bind:value={nameDraft} placeholder="Untitled Shader" class="field bg-background px-3 py-2" />
+				<input id="shader-name" type="text" bind:value={nameDraft} maxlength={SHADER_NAME_MAX_LENGTH} placeholder="Untitled Shader" class="field bg-background px-3 py-2" />
 			</div>
 
 			<div class="flex flex-col gap-1.5">
@@ -72,6 +78,7 @@
 				<textarea
 					id="shader-description"
 					bind:value={descriptionDraft}
+					maxlength={SHADER_DESCRIPTION_MAX_LENGTH}
 					rows={5}
 					placeholder="Describe your shader..."
 					class="field resize-none bg-background px-3 py-2"
@@ -107,8 +114,8 @@
 			</div>
 
 			<div class="flex justify-end gap-2 pt-1">
-				<Button onclick={() => (open = false)} variant="ghost" size="sm">Cancel</Button>
-				<Button onclick={apply} variant="accent" size="sm">Apply</Button>
+				<Button onclick={onClose} variant="ghost" size="sm">Cancel</Button>
+				<Button onclick={apply} variant="accent" size="sm">{onSave ? 'Save shader' : 'Apply'}</Button>
 			</div>
 		{/if}
 	</div>

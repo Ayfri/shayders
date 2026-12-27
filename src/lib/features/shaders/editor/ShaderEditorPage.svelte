@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { auth, SessionExpiredError, throwIfAuthenticatedApiError } from '#features/auth/auth-client.svelte.js';
 	import EditorPanel from '#features/shaders/editor/EditorPanel.svelte';
 	import ShaderCanvas from '#features/shaders/canvas/ShaderCanvas.svelte';
+	import ShaderInfoModal from '#features/shaders/editor/ShaderInfoModal.svelte';
 	import { pb } from '#lib/pocketbase.js';
 	import { getShaderPath } from '#lib/site.js';
 	import type { ShaderVisibility } from '#features/shaders/model/shader-visibility.js';
@@ -12,15 +14,18 @@
 		addUserBuffer,
 		applyChannelUniform,
 		canAddUserBuffer,
-		duplicateBufferAfter,
+		duplicateUserBuffer,
 		removeUserBuffer,
 		resolveInitialBuffers,
 		resolveInitialChannels,
 		withLatestBufferCode,
 	} from '#features/shaders/editor/buffers.js';
 	import {
+		type EditableShader,
 		forkShaderRecord,
+		readShaderDraft,
 		readShaderMutationId,
+		removeShaderDraft,
 		saveShaderDraft,
 		saveShaderRecord,
 	} from '#features/shaders/editor/persistence.js';
@@ -63,24 +68,38 @@
 	let assetCleanupKeys = $state.raw<string[]>([]);
 	let buffers = $state.raw(start.buffers);
 	let channels = $state.raw(start.channels);
+	let draftRestored = $state(false);
 	let editorValue = $state(startBuffer?.code ?? '');
 	let error = $state('');
-	/** Code, buffer and channel edits, name, description and visibility are compared against `savedMeta` instead. */
-	let isDirty = $state(false);
+	/** `save` is the first save of a shader, which asks for the name and visibility before publishing anything. */
+	let infoModal = $state<'edit' | 'save' | null>(null);
+	let justSaved = $state(false);
 	let panelOpen = $state(false);
-	let savedMeta = $state(shaderState.metaKey);
 	let shaderCanvas: ReturnType<typeof ShaderCanvas> | null = null;
 	let thumbnails = $state.raw<Record<string, string>>({});
 	let uniformValues = $state.raw<Record<string, string>>({});
+	/** The webcam only opens on a click, even when the browser already granted it to the site for another shader. */
+	let webcamAllowed = $state(false);
+	let webcamFailed = $state(false);
 
-	/** The first compile after loading a shader isn't a user edit. */
-	let isFirstCompile = true;
+	const activeChannels = $derived(webcamAllowed ? channels : channels.map((channel) => (channel.type === 'webcam' ? { ...channel, type: null } : channel)));
+	const webcamBlocked = $derived(!webcamAllowed && channels.some((channel) => channel.type === 'webcam'));
 
-	const hasUnsavedChanges = $derived(!viewOnly && (isDirty || shaderState.metaKey !== savedMeta));
+	function currentShader(): EditableShader {
+		return {
+			buffers: buffersWithLatestCode(),
+			channels,
+			description: shaderState.description,
+			name: shaderState.name.trim() || 'Untitled Shader',
+			visiblity: shaderState.visiblity,
+		};
+	}
 
-	function markSaved() {
-		isDirty = false;
-		savedMeta = shaderState.metaKey;
+	/** Serialized last saved state, comparing against it means undoing an edit also clears the unsaved changes warning. */
+	let savedShader = JSON.stringify(currentShader());
+
+	function hasUnsavedChanges(): boolean {
+		return !viewOnly && JSON.stringify(currentShader()) !== savedShader;
 	}
 
 	function buffersWithLatestCode(): ShaderBuffer[] {
@@ -96,9 +115,34 @@
 	/** Applies a structural change to the buffers, then reruns once the canvas got the new list. */
 	async function changeBuffers(next: { activeBufferId?: string; buffers: ShaderBuffer[] }) {
 		applyBuffers(next.buffers, next.activeBufferId);
-		isDirty = true;
 		await tick();
 		shaderCanvas?.run();
+	}
+
+	function openShader(shader: EditableShader) {
+		channels = shader.channels;
+		shaderState.description = shader.description;
+		shaderState.name = shader.name;
+		shaderState.visiblity = shader.visiblity;
+		void changeBuffers({ activeBufferId: 'image', buffers: shader.buffers });
+		savedShader = JSON.stringify(currentShader());
+	}
+
+	const initialShader = currentShader();
+
+	/** Local storage doesn't exist during SSR, so the draft replaces the initial shader once mounted. */
+	onMount(() => {
+		const draft = viewOnly ? null : readShaderDraft(shaderState.currentShaderId);
+		if (!draft) return;
+		openShader(draft);
+		draftRestored = true;
+	});
+
+	function discardDraft() {
+		if (!confirm('Discard this draft and its code?')) return;
+		removeShaderDraft(shaderState.currentShaderId);
+		openShader(initialShader);
+		draftRestored = false;
 	}
 
 	function handleChannelChange(channel: ChannelEntry) {
@@ -107,12 +151,21 @@
 			assetCleanupKeys = [...new Set([...assetCleanupKeys, previous.storageKey])];
 		}
 		channels = channels.map((entry) => (entry.id === channel.id ? channel : entry));
-		isDirty = true;
 
 		const isActive = channel.type != null;
 		if ((previous?.type != null) !== isActive) {
 			void changeBuffers({ buffers: applyChannelUniform(buffersWithLatestCode(), channel.id, isActive) });
 		}
+	}
+
+	function allowWebcam() {
+		webcamAllowed = true;
+		webcamFailed = false;
+	}
+
+	function handleWebcamError() {
+		webcamAllowed = false;
+		webcamFailed = true;
 	}
 
 	function run() {
@@ -134,15 +187,15 @@
 
 	function renameBuffer(id: string, label: string) {
 		buffers = buffers.map((buffer) => (buffer.id === id ? { ...buffer, label } : buffer));
-		isDirty = true;
 	}
 
 	function removeBuffer(id: string) {
-		if (id !== 'image') void changeBuffers(removeUserBuffer(buffersWithLatestCode(), activeBufferId, id));
+		const label = buffers.find((buffer) => buffer.id === id)?.label;
+		if (id !== 'image' && confirm(`Remove "${label}" and its code? This can't be undone.`)) void changeBuffers(removeUserBuffer(buffersWithLatestCode(), activeBufferId, id));
 	}
 
 	function duplicateBuffer(id: string) {
-		if (id !== 'image' && canAddUserBuffer(buffers)) void changeBuffers(duplicateBufferAfter(buffersWithLatestCode(), id));
+		if (id !== 'image' && canAddUserBuffer(buffers)) void changeBuffers(duplicateUserBuffer(buffersWithLatestCode(), id));
 	}
 
 	const uniformCatalog = $derived(buildUniformCatalog(buffers, editorValue));
@@ -170,30 +223,31 @@
 			buffers = buffersWithLatestCode();
 			shaderCanvas?.run(false);
 		}, hot ? 1000 : 250);
-		if (isFirstCompile) isFirstCompile = false;
-		else isDirty = true;
 		return () => window.clearTimeout(timer);
 	});
 
-	function shaderPayload() {
-		return {
-			buffers: buffersWithLatestCode(),
-			description: shaderState.description,
-			name: shaderState.name.trim() || 'Untitled Shader',
-			visiblity: shaderState.visiblity,
-		};
+	/** Channels whose image or video only lives in this tab, listed as `CH0, CH1`. */
+	function pendingChannels(): string {
+		return listUnpersistedBinaryChannels(channels).map((id) => `CH${id}`).join(', ');
+	}
+
+	function confirmSaved(shader: EditableShader) {
+		savedShader = JSON.stringify(shader);
+		justSaved = true;
+		window.setTimeout(() => (justSaved = false), 2000);
 	}
 
 	function saveDraftLocally(): boolean {
-		const saved = saveShaderDraft(shaderPayload());
-		if (saved) markSaved();
+		const shader = currentShader();
+		const saved = saveShaderDraft(shaderState.currentShaderId, shader);
+		if (saved) confirmSaved(shader);
 		return saved;
 	}
 
-	/** Runs a save or a fork with `isSaving` held, failures end up in an alert. */
-	async function mutateRecord(failure: string, task: () => Promise<void>, sessionExpiredMessage?: () => string) {
-		if (shaderState.isSaving) return;
-		shaderState.isSaving = true;
+	/** Runs a save or a fork with `activity` held, failures end up in an alert. */
+	async function mutateRecord(activity: 'forking' | 'saving', failure: string, task: () => Promise<void>, sessionExpiredMessage?: () => string) {
+		if (shaderState.activity) return;
+		shaderState.activity = activity;
 		try {
 			await task();
 		} catch (err) {
@@ -204,42 +258,48 @@
 			console.error(failure, err);
 			window.alert(err instanceof Error ? err.message : failure);
 		} finally {
-			shaderState.isSaving = false;
+			shaderState.activity = null;
 		}
 	}
 
 	/** Serialization drops channels whose asset isn't uploaded yet, so saves and forks stop here instead of losing them. */
 	function alertPendingChannels(): boolean {
-		const pendingChannelIds = listUnpersistedBinaryChannels(channels);
-		if (pendingChannelIds.length > 0) window.alert(`Upload channel assets before saving: ${pendingChannelIds.map((id) => `CH${id}`).join(', ')}.`);
-		return pendingChannelIds.length > 0;
+		const pending = pendingChannels();
+		if (pending) window.alert(`Upload channel assets before saving: ${pending}.`);
+		return pending !== '';
 	}
 
-	async function saveProject() {
+	async function saveProject(infoConfirmed = false) {
 		if (!auth.isLoggedIn) {
-			saveDraftLocally();
+			const pending = pendingChannels();
+			if (!saveDraftLocally()) window.alert('This browser refused to store the draft. Copy your code before leaving the page.');
+			else if (pending) window.alert(`Draft saved without ${pending}, log in to keep uploaded images and videos.`);
 			return;
 		}
 		if (alertPendingChannels()) return;
+		if (!shaderState.currentShaderId && !infoConfirmed) {
+			infoModal = 'save';
+			return;
+		}
 
 		await mutateRecord(
+			'saving',
 			'Failed to save shader.',
 			async () => {
-				const response = await saveShaderRecord({
-					...shaderPayload(),
-					channels,
-					cleanupKeys: assetCleanupKeys,
-					shaderId: shaderState.currentShaderId,
-					token: pb.authStore.token,
-				});
+				const shader = currentShader();
+				const previousId = shaderState.currentShaderId;
+				const response = await saveShaderRecord({ ...shader, cleanupKeys: assetCleanupKeys, shaderId: previousId, token: pb.authStore.token });
 				await throwIfAuthenticatedApiError(response, `Failed to save shader (HTTP ${response.status}).`);
 				const recordId = await readShaderMutationId(response);
 				if (!recordId) return;
-				const isNew = !shaderState.currentShaderId;
 				shaderState.currentShaderId = recordId;
 				assetCleanupKeys = [];
-				markSaved();
-				if (isNew) goto(getShaderPath(recordId), { replace: true, shallow: true });
+				removeShaderDraft(previousId);
+				draftRestored = false;
+				confirmSaved(shader);
+				/** Code typed during the request stays in this editor, the next save moves to the shader's page. */
+				const path = getShaderPath(recordId);
+				if (page.url.pathname !== path && !hasUnsavedChanges()) await goto(path, { replace: true });
 			},
 			() => (saveDraftLocally()
 				? 'Session expired. You have been logged out. A local draft was saved so you can sign in again and retry.'
@@ -248,12 +308,12 @@
 	}
 
 	async function forkProject() {
-		if (!auth.isLoggedIn || alertPendingChannels()) return;
-		await mutateRecord('Failed to fork shader.', async () => {
-			const response = await forkShaderRecord({ ...shaderPayload(), channels, forkOf: shaderState.currentShaderId, token: pb.authStore.token });
+		if (alertPendingChannels()) return;
+		await mutateRecord('forking', 'Failed to fork shader.', async () => {
+			const response = await forkShaderRecord({ ...currentShader(), forkOf: shaderState.currentShaderId, token: pb.authStore.token });
 			await throwIfAuthenticatedApiError(response, `Failed to fork shader (HTTP ${response.status}).`);
 			const recordId = await readShaderMutationId(response);
-			if (recordId) goto(getShaderPath(recordId));
+			if (recordId) await goto(getShaderPath(recordId));
 		});
 	}
 
@@ -265,27 +325,44 @@
 	}
 
 	beforeNavigate(({ cancel, shallow }) => {
-		if (!shallow && hasUnsavedChanges && !confirm('You have unsaved changes. Leave anyway?')) cancel();
+		if (!shallow && hasUnsavedChanges() && !confirm('You have unsaved changes. Leave anyway?')) cancel();
 	});
 </script>
 
-<svelte:window onbeforeunload={(event) => hasUnsavedChanges && event.preventDefault()} onkeydown={handleWindowKeydown} />
+<svelte:window onbeforeunload={(event) => hasUnsavedChanges() && event.preventDefault()} onkeydown={handleWindowKeydown} />
 
-<div class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background font-sans text-foreground lg:flex-row">
-	<div class="min-h-32 min-w-0 flex-1">
-		<ShaderCanvas
-			bind:this={shaderCanvas}
-			{buffers}
-			{channels}
-			bind:error
-			bind:uniformValues
-			bind:thumbnails
-			isSavingLocally={!viewOnly && !auth.isLoggedIn}
-			{viewOnly}
-			{authorId}
-			{authorName}
-			onFork={forkProject}
-		/>
+{#snippet notice(text: string, action: string, onclick: () => void)}
+	<div class="flex shrink-0 items-center gap-3 border-b border-yellow-600/40 bg-yellow-950/40 px-3 py-1.5 text-xs leading-snug text-yellow-200">
+		<span class="min-w-0 flex-1">{text}</span>
+		<button {onclick} class="shrink-0 rounded border border-yellow-600/60 px-2 py-1 transition-colors hover:bg-yellow-600/20">{action}</button>
+	</div>
+{/snippet}
+
+<div class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background font-sans text-foreground wide:flex-row">
+	<div class="flex min-h-32 min-w-0 flex-1 flex-col">
+		{#if draftRestored}
+			{@render notice('Your local draft is back.', 'Discard draft', discardDraft)}
+		{/if}
+		{#if webcamBlocked}
+			{@render notice(webcamFailed ? 'The webcam is blocked or missing, check the permission in your browser.' : 'This shader uses your webcam. The image stays in your browser.', webcamFailed ? 'Try again' : 'Turn on webcam', allowWebcam)}
+		{/if}
+		<div class="min-h-0 flex-1">
+			<ShaderCanvas
+				bind:this={shaderCanvas}
+				{buffers}
+				channels={activeChannels}
+				bind:error
+				bind:uniformValues
+				bind:thumbnails
+				isSavingLocally={!viewOnly && !auth.isLoggedIn}
+				onOpenInfo={() => (infoModal = 'edit')}
+				onWebcamError={handleWebcamError}
+				{viewOnly}
+				{authorId}
+				{authorName}
+				onFork={forkProject}
+			/>
+		</div>
 	</div>
 
 	<EditorPanel
@@ -302,6 +379,7 @@
 		{activeBufferId}
 		{thumbnails}
 		{channels}
+		onAllowWebcam={allowWebcam}
 		onChannelChange={handleChannelChange}
 		onTabChange={switchTab}
 		onAddBuffer={addBuffer}
@@ -309,8 +387,16 @@
 		onRemoveBuffer={removeBuffer}
 		onRenameBuffer={renameBuffer}
 		onDuplicateBuffer={duplicateBuffer}
-		onSave={saveProject}
-		isSaving={shaderState.isSaving}
+		onSave={() => saveProject()}
+		{justSaved}
 		{viewOnly}
+		{webcamAllowed}
 	/>
 </div>
+
+<ShaderInfoModal
+	open={infoModal !== null}
+	onClose={() => (infoModal = null)}
+	onSave={infoModal === 'save' ? () => saveProject(true) : undefined}
+	readonly={viewOnly}
+/>

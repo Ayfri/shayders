@@ -166,7 +166,7 @@
 	<div class="px-4 pt-2 pb-0.5 text-10 uppercase tracking-widest text-subtle font-semibold">{label}</div>
 {/snippet}
 
-<div class="border-t border-border flex flex-col min-h-0 shrink-0">
+<div class="border-t border-border flex flex-col max-h-1/3 shrink-0">
 	<button
 		onclick={() => (open = !open)}
 		aria-expanded={open}
@@ -187,7 +187,7 @@
 			<Search size={12} class="shrink-0" />
 			<input bind:value={query} placeholder="Search a function, a uniform…" class="w-full bg-transparent text-foreground outline-none placeholder:text-subtle" />
 		</label>
-		<div class="overflow-y-auto max-h-100 mb-2 text-xs">
+		<div class="overflow-y-auto min-h-0 mb-2 text-xs">
 			{#if visibleUniforms.length > 0}
 				{@render sectionTitle('Uniforms')}
 				{#each visibleUniforms as u (u.name)}

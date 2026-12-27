@@ -85,6 +85,18 @@ export function parseUniforms(code: string): UniformDescriptor[] {
 	return results;
 }
 
+/**
+ * Buffers are bound by position, so the ones after the removed buffer take the previous name everywhere outside comments.
+ * Leftover reads of the removed one become `uBufferRemoved`, a compile error instead of a silent read of its neighbor.
+ */
+export function removeBufferUniform(code: string, removedIndex: number): string {
+	return removeUniformLine(code, BUFFER_UNIFORM_NAMES[removedIndex]).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|\buBuffer[A-H]\b/g, (match) => {
+		const index = BUFFER_UNIFORM_NAMES.findIndex((name) => name === match);
+		if (index < removedIndex) return match;
+		return index === removedIndex ? 'uBufferRemoved' : BUFFER_UNIFORM_NAMES[index - 1];
+	});
+}
+
 export function removeUniformLine(code: string, name: string): string {
 	return code.replace(
 		new RegExp(`[ \\t]*uniform\\s+\\S+\\s+${name}\\s*;[ \\t]*\\n?`, 'm'),

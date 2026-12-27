@@ -16,6 +16,8 @@ interface ChannelTextureManagerOptions {
 	autoplayVideos?: boolean;
 	/** Called once an image texture is uploaded, lets on-demand renderers draw a fresh frame. */
 	onTextureLoad?: () => void;
+	/** Called when the browser refuses the webcam or finds none. */
+	onWebcamError?: () => void;
 }
 
 export class ChannelTextureManager {
@@ -262,7 +264,10 @@ export class ChannelTextureManager {
 					videoEl.play().catch(() => {});
 				}
 			})
-			.catch((error) => console.error('Webcam error:', error));
+			.catch((error) => {
+				console.error('Webcam error:', error);
+				this.options.onWebcamError?.();
+			});
 		this.initTexture(texture, minFilter, magFilter, wrapMode);
 	}
 
