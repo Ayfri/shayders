@@ -1,7 +1,8 @@
 <script lang="ts">
 	import '#lib/layout.css';
 	import { VERSION } from '@sveltejs/kit';
-	import { afterNavigate } from '$app/navigation';
+	import { untrack } from 'svelte';
+	import { afterNavigate, snapshot } from '$app/navigation';
 	import { page } from '$app/state';
 	import { hydrateAuth } from '#features/auth/auth-client.svelte.js';
 	import Footer from '#components/layout/Footer.svelte';
@@ -73,11 +74,14 @@
 	const showFooter = $derived(!['/new', '/shader/'].some((path) => page.url.pathname.startsWith(path)));
 
 	$effect(() => {
-		hydrateAuth(sessionUser);
+		const user = sessionUser;
+		untrack(() => hydrateAuth(user));
 	});
 
 	let main: HTMLElement;
-	/** SvelteKit only resets the window scroll, the scrolling element here is `main`. Same-path query changes (sorting) and anchors keep their position. */
+	/** SvelteKit only handles the window scroll, the scrolling element here is `main`. */
+	snapshot({ capture: () => main.scrollTop, restore: (top) => (main.scrollTop = top) });
+	/** Same-path query changes (sorting) and anchors keep their position. */
 	afterNavigate(({ from, to, type }) => {
 		if (type !== 'popstate' && !to?.url.hash && from?.url.pathname !== to?.url.pathname) main.scrollTop = 0;
 	});
