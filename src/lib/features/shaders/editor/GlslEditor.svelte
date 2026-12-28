@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
 	import type * as Monaco from 'monaco-editor/editor';
+	import type { Probe } from '#features/shaders/canvas/probe.js';
 	import { editorSettings, settingsToMonaco } from '#features/shaders/editor/editor-settings.svelte.js';
+	import { ProbeEye } from '#features/shaders/editor/probe-eye.js';
 	import type { ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 	import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 	import { conf, language as glslLanguage } from '#lib/glsl/language.js';
@@ -22,9 +24,13 @@
 		onBufferFocus?: (id: string) => void;
 		onPreview?: (bufferId: string, code: string) => void;
 		onRun?: () => void;
+		/** Line whose value the canvas shows. */
+		probe: Probe | null;
+		onProbeChange: (probe: Probe | null) => void;
+		onProbeMove: (probe: Probe) => void;
 	}
 
-	let { activeBufferId, buffers, value = $bindable(), errors = '', language, onBufferEdit, onBufferFocus, onPreview, onRun }: Props = $props();
+	let { activeBufferId, buffers, value = $bindable(), errors = '', language, onBufferEdit, onBufferFocus, onPreview, onRun, probe, onProbeChange, onProbeMove }: Props = $props();
 
 	const ACTIVE_EDITOR_KEY = '__glslActiveEditor';
 	const ANALYSIS_DEBOUNCE_MS = 120;
@@ -37,6 +43,7 @@
 	/** Phones get their few columns back in both orientations, these override the user settings only there. */
 	const COMPACT_OPTIONS: Monaco.editor.IEditorOptions = {
 		folding: false,
+		glyphMargin: false,
 		lineDecorationsWidth: 10,
 		lineNumbersMinChars: 2,
 		minimap: { enabled: false },
@@ -45,14 +52,16 @@
 	const compact = new MediaQuery('(width < 40rem) or (height < 32rem)');
 
 	function monacoOptions(): Monaco.editor.IEditorOptions {
-		return { ...settingsToMonaco(editorSettings), ...(compact.current ? COMPACT_OPTIONS : {}) };
+		/** The margin holds the eyes, which only GLSL has. */
+		return { glyphMargin: language === 'glsl', ...settingsToMonaco(editorSettings), ...(compact.current ? COMPACT_OPTIONS : {}) };
 	}
 
 	let editor = $state.raw<Monaco.editor.IStandaloneCodeEditor | null>(null);
 	let monacoApi = $state.raw<typeof Monaco | null>(null);
 	let analysisTimer = 0;
-	/** The last change came from outside of the editor, like a slider. */
-	let replacedLast = false;
+	/** Models whose last change came from outside of the editor, like a slider. */
+	const replacedModels = new WeakSet<Monaco.editor.ITextModel>();
+	let eye: ProbeEye | null = null;
 	/** Set while the component writes in the models, so their listeners only report what the editor changed. */
 	let settingExternalValue = false;
 	let workspaceId = '';
@@ -75,7 +84,10 @@
 		if (!model) {
 			const created = monaco.editor.createModel(buffer.code, language, uri);
 			created.onDidChangeContent(() => {
-				if (!settingExternalValue && editor?.getModel() !== created) onBufferEdit(buffer.id, created.getValue());
+				eye?.contentChanged(created);
+				if (settingExternalValue) return;
+				replacedModels.delete(created);
+				if (editor?.getModel() !== created) onBufferEdit(buffer.id, created.getValue());
 			});
 			model = created;
 		}
@@ -114,8 +126,9 @@
 			return [{ range: monaco.Range.fromPositions(to), text: nextParts[index] }, { range: monaco.Range.fromPositions(from, to), text: '' }];
 		});
 		/** A whole drag is one undo step, apart from the typing before it. */
-		if (!replacedLast) model.pushStackElement();
+		if (!replacedModels.has(model)) model.pushStackElement();
 		model.pushEditOperations(null, edits, () => null);
+		replacedModels.add(model);
 	}
 
 	function refreshErrors(monaco: typeof Monaco): void {
@@ -189,8 +202,10 @@
 				wrapGutter.set(lineCount > 0 ? [{ options: { isWholeLine: true, lineNumberClassName: 'glsl-wrap-gutter' }, range: new monaco.Range(1, 1, lineCount, 1) }] : []);
 			};
 			updateWrapGutter();
+			eye = new ProbeEye(monaco, instance, { onChange: onProbeChange, onMove: onProbeMove });
 
 			disposables.push(
+				eye,
 				instance,
 				monaco.editor.addKeybindingRule({
 					command: 'editor.action.quickFix',
@@ -256,7 +271,6 @@
 				instance.onDidChangeModelContent(() => {
 					updateWrapGutter();
 					if (settingExternalValue) return;
-					replacedLast = false;
 					const model = instance.getModel();
 					if (!model) return;
 					value = model.getValue();
@@ -279,6 +293,7 @@
 			if (globals[ACTIVE_EDITOR_KEY] === editor) delete globals[ACTIVE_EDITOR_KEY];
 			for (const disposable of disposables) disposable.dispose();
 			for (const model of monacoApi ? getWorkspaceModels(monacoApi) : []) model.dispose();
+			eye = null;
 			editor = null;
 			monacoApi = null;
 		};
@@ -302,7 +317,6 @@
 		settingExternalValue = true;
 		replaceCode(monaco, activeModel, incoming);
 		settingExternalValue = false;
-		replacedLast = true;
 		scheduleAnalysis(monaco);
 	});
 
@@ -317,12 +331,19 @@
 		settingExternalValue = true;
 		for (const buffer of buffers) {
 			const model = ensureWorkspaceModel(monaco, buffer);
-			if (buffer.id !== activeBufferId && model.getValue() !== buffer.code) model.setValue(buffer.code);
+			/** `setValue` would drop the decoration the eye follows, a slider of a tab off screen would stop the probe. */
+			if (buffer.id !== activeBufferId && model.getValue() !== buffer.code) replaceCode(monaco, model, buffer.code);
 		}
 		settingExternalValue = false;
 		const activeModel = getWorkspaceModel(monaco, activeBufferId);
 		if (activeModel && editor.getModel() !== activeModel) editor.setModel(activeModel);
 		scheduleAnalysis(monaco);
+	});
+
+	/** Comes after the effect above, which creates the model of the probed tab. */
+	$effect(() => {
+		const monaco = monacoApi;
+		if (monaco && editor) eye?.show(probe, probe && getWorkspaceModel(monaco, probe.bufferId));
 	});
 
 	/** `refreshErrors` reads `errors` and every buffer id and label, a new compile result or an added/renamed buffer reroutes the markers. */
@@ -344,5 +365,20 @@
 	:global(.monaco-editor .line-numbers.glsl-wrap-gutter:empty::before) {
 		content: '↪';
 		opacity: 0.4;
+	}
+
+	/* The Lucide eye as a mask, so it takes the colors of the theme. */
+	:global(.monaco-editor :is(.glsl-eye, .glsl-eye-active)) {
+		cursor: pointer;
+		mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/></svg>") center / 14px no-repeat;
+	}
+
+	:global(.monaco-editor .glsl-eye) {
+		background-color: var(--color-muted);
+		opacity: 0.45;
+	}
+
+	:global(.monaco-editor .glsl-eye-active) {
+		background-color: var(--color-accent);
 	}
 </style>

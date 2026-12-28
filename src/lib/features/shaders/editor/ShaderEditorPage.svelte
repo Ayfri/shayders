@@ -5,6 +5,7 @@
 	import { SessionExpiredError, throwIfAuthenticatedApiError } from '#features/auth/auth-client.js';
 	import EditorPanel from '#features/shaders/editor/EditorPanel.svelte';
 	import ShaderCanvas from '#features/shaders/canvas/ShaderCanvas.svelte';
+	import { type Probe, withProbe } from '#features/shaders/canvas/probe.js';
 	import ShaderInfoModal from '#features/shaders/editor/ShaderInfoModal.svelte';
 	import { getShaderPath } from '#lib/site.js';
 	import { GRAPHICS_APIS, type GraphicsApi, graphicsApiOf, type ShaderLanguage } from '#features/shaders/model/graphics-api.js';
@@ -83,6 +84,8 @@
 	let justSaved = $state(false);
 	let language = $state(start.language);
 	let panelOpen = $state(false);
+	/** Line whose value the canvas shows instead of the picture, apart from the code. */
+	let probe = $state.raw<Probe | null>(null);
 	let shaderCanvas = $state.raw<ReturnType<typeof ShaderCanvas> | null>(null);
 	/** Code left behind by a switch between GLSL and WGSL, nothing translates one into the other. */
 	let shelf = $state.raw<Partial<Record<ShaderLanguage, ShaderBuffer[]>>>({});
@@ -96,6 +99,8 @@
 	let webcamFailed = $state(false);
 
 	const activeChannels = $derived(webcamAllowed ? channels : channels.map((channel) => (channel.type === 'webcam' ? { ...channel, type: null } : channel)));
+	/** Only the canvas gets these, saving and drafts read `buffers`. */
+	const drawnBuffers = $derived(withProbe(buffers, probe));
 	const tweaks = $derived(findTweaks(tweakBase));
 	const webcamBlocked = $derived(!webcamAllowed && channels.some((channel) => channel.type === 'webcam'));
 
@@ -125,6 +130,7 @@
 		activeBufferId = nextActiveId;
 		buffers = nextBuffers;
 		editorValue = nextBuffers.find((buffer) => buffer.id === nextActiveId)?.code ?? '';
+		if (probe && !nextBuffers.some(({ id }) => id === probe?.bufferId)) probe = null;
 	}
 
 	/** Applies a structural change to the buffers, then reruns once the canvas got the new list. */
@@ -145,6 +151,7 @@
 
 	async function switchApi(api: GraphicsApi) {
 		const nextLanguage = api === 'webgpu' ? 'wgsl' : 'glsl';
+		probe = null;
 		let next = buffersWithLatestCode();
 		if (nextLanguage !== language) {
 			const current = next;
@@ -160,6 +167,7 @@
 
 	function openShader(shader: EditableShader) {
 		setLanguage(shader.language);
+		probe = null;
 		shelf = {};
 		channels = shader.channels;
 		shaderState.description = shader.description;
@@ -267,7 +275,14 @@
 	}
 
 	function preview(next: ShaderBuffer[]) {
-		if (!shaderCanvas?.hotUpdate(next)) shaderCanvas?.run(false, next);
+		const drawn = withProbe(next, probe);
+		if (!shaderCanvas?.hotUpdate(drawn)) shaderCanvas?.run(false, drawn);
+	}
+
+	/** Turning the eye on or off is a run that keeps the clock and the buffers. */
+	function changeProbe(next: Probe | null) {
+		probe = next;
+		shaderCanvas?.run(false, withProbe(buffersWithLatestCode(), next));
 	}
 
 	/** Any edit made outside of the sliders gives them new numbers to start from. */
@@ -301,7 +316,7 @@
 	 */
 	$effect(() => {
 		void editorValue;
-		const hot = untrack(() => shaderCanvas?.hotUpdate(buffersWithLatestCode())) ?? false;
+		const hot = untrack(() => shaderCanvas?.hotUpdate(withProbe(buffersWithLatestCode(), probe))) ?? false;
 		const timer = window.setTimeout(() => {
 			buffers = buffersWithLatestCode();
 			syncTweaks();
@@ -439,7 +454,9 @@
 				{#key language}
 					<ShaderCanvas
 						bind:this={shaderCanvas}
-						{buffers}
+						buffers={drawnBuffers}
+						probe={drawnBuffers === buffers && !error ? null : probe}
+						onProbeStop={() => changeProbe(null)}
 						channels={activeChannels}
 						bind:error
 						bind:uniformValues
@@ -478,6 +495,9 @@
 		onBufferEdit={editBuffer}
 		onPreview={previewCode}
 		onRun={run}
+		{probe}
+		onProbeChange={changeProbe}
+		onProbeMove={(next) => (probe = next)}
 		uniforms={uniformCatalog}
 		{uniformValues}
 		{commonNames}

@@ -3,6 +3,7 @@
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { ChevronLeft, ChevronRight, Code, Copy, EllipsisVertical, Layers, type LucideIcon, Pencil, Play, Plus, Save, Settings, Trash, TvMinimal } from '@lucide/svelte';
+	import type { Probe } from '#features/shaders/canvas/probe.js';
 	import { convertFromShadertoy, isShadertoyShader } from '#features/shaders/model/shadertoy-converter.js';
 	import GlslEditor from '#features/shaders/editor/GlslEditor.svelte';
 	import BuiltinsPanel from '#features/shaders/editor/BuiltinsPanel.svelte';
@@ -25,6 +26,9 @@
 		onBufferEdit: (bufferId: string, code: string) => void;
 		onPreview?: (bufferId: string, code: string) => void;
 		onRun?: () => void;
+		probe: Probe | null;
+		onProbeChange: (probe: Probe | null) => void;
+		onProbeMove: (probe: Probe) => void;
 		uniforms: UniformDescriptor[];
 		uniformValues?: Record<string, string>;
 		/** Uniforms Common declares for this buffer. */
@@ -58,6 +62,9 @@
 		onBufferEdit,
 		onPreview,
 		onRun,
+		probe,
+		onProbeChange,
+		onProbeMove,
 		uniforms,
 		uniformValues = {},
 		commonNames = new Set(),
@@ -388,7 +395,7 @@
 		{#if channelsOpen}
 			<ChannelsPanel api={bufferApi} {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
-		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onBufferEdit} {onPreview} {onRun} onBufferFocus={onTabChange} />
+		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onBufferEdit} {onPreview} {onRun} onBufferFocus={onTabChange} {probe} {onProbeChange} {onProbeMove} />
 		<BuiltinsPanel api={bufferApi} {uniforms} values={uniformValues} {commonNames} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
 	</div>
 {/if}

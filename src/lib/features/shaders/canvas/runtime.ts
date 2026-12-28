@@ -65,6 +65,8 @@ interface Pass extends InternalBufState {
 	/** Only one real compile runs per pass, newer sources wait in `queuedSource` so drags and typing never pile up compiles. */
 	compiling: boolean;
 	error: { message: string; seq: number; source: string } | null;
+	/** Tab `latestSource` comes from, the `image` pass runs another one while probing. */
+	label: string;
 	latestSource: string;
 	literal: LiteralProgram | null;
 	literalPendingKey: string;
@@ -225,8 +227,9 @@ export class ShaderCanvasRuntime {
 			const source = buildPassSource(buffers, buffer);
 			const pass = this.passes.get(id) ?? this.createPass(id);
 			pass.latestSource = source;
+			pass.label = buffer.label;
 			if (pass.compiling) pass.queuedSource = source;
-			else if (pass.requestedSource !== source) void this.compileReal(id, pass, source, buffer.label);
+			else if (pass.requestedSource !== source) void this.compileReal(id, pass, source);
 		}
 
 		this.publishErrors();
@@ -301,9 +304,11 @@ export class ShaderCanvasRuntime {
 		return true;
 	}
 
-	private async compileReal(id: string, pass: Pass, source: string, label: string): Promise<void> {
+	private async compileReal(id: string, pass: Pass, source: string): Promise<void> {
 		if (!this.gl || !this.compiler) return;
 		const { gl } = this;
+		/** The tab `source` comes from, `run` may change it before the compile ends. */
+		const { label } = pass;
 		pass.compiling = true;
 		pass.queuedSource = '';
 		pass.requestedSource = source;
@@ -312,7 +317,7 @@ export class ShaderCanvasRuntime {
 		const { error, program } = await this.compiler.compile(source);
 		pass.compiling = false;
 		const queued = pass.queuedSource;
-		if (queued && queued !== source && this.passes.get(id) === pass) void this.compileReal(id, pass, queued, label);
+		if (queued && queued !== source && this.passes.get(id) === pass) void this.compileReal(id, pass, queued);
 		if (this.passes.get(id) !== pass || (source !== pass.latestSource && seq < pass.shownSeq)) {
 			if (program) gl.deleteProgram(program);
 			return;
@@ -361,6 +366,7 @@ export class ShaderCanvasRuntime {
 			compiling: false,
 			error: null,
 			fbo: [null, null],
+			label: '',
 			latestSource: '',
 			literal: null,
 			literalPendingKey: '',
@@ -401,7 +407,8 @@ export class ShaderCanvasRuntime {
 		for (const { error, latestSource, shownSeq } of this.passes.values()) {
 			if (error && (error.source === latestSource || error.seq > shownSeq)) messages.push(error.message);
 		}
-		this.options.updateError(messages.join('\n'));
+		/** A broken buffer that is being probed fails as Image too, with the same message. */
+		this.options.updateError([...new Set(messages)].join('\n'));
 	}
 
 	private show(pass: Pass, compiled: { locs: ProgramLocs; program: WebGLProgram }, source: string, seq: number): void {

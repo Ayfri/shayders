@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { CircleAlert } from '@lucide/svelte';
+	import { CircleAlert, X } from '@lucide/svelte';
+	import type { Probe } from '#features/shaders/canvas/probe.js';
 	import ShaderCanvasControls from '#features/shaders/canvas/ShaderCanvasControls.svelte';
 	import ShaderCanvasToolbar from '#features/shaders/canvas/ShaderCanvasToolbar.svelte';
 	import { editorSettings, renderPixelRatio } from '#features/shaders/editor/editor-settings.svelte.js';
@@ -24,7 +25,10 @@
 		onApiChange: (api: GraphicsApi) => void;
 		onFork?: () => void;
 		onOpenInfo: () => void;
+		onProbeStop: () => void;
 		onWebcamError: () => void;
+		/** Line whose value `buffers` draw, for the badge. */
+		probe: Probe | null;
 		thumbnails?: Record<string, string>;
 		uniformValues?: Record<string, string>;
 		viewOnly?: boolean;
@@ -41,7 +45,9 @@
 		onApiChange,
 		onFork,
 		onOpenInfo,
+		onProbeStop,
 		onWebcamError,
+		probe,
 		thumbnails =$bindable({}),
 		uniformValues = $bindable({}),
 		viewOnly = false,
@@ -201,6 +207,15 @@
 
 		{#if usesKeyboard}
 			<p class="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-black/55 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm peer-focus:hidden pointer-coarse:hidden">Click to use the keyboard</p>
+		{/if}
+
+		{#if probe}
+			<div class="absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-lg bg-black/55 p-1 pl-2.5 text-xs font-medium text-white backdrop-blur-sm">
+				<span class="truncate" role="status">Showing <code class="font-mono">{probe.name}</code>, line {probe.line}</span>
+				<button onclick={onProbeStop} class="rounded p-1.5 transition-colors hover:bg-white/15 pointer-coarse:p-2.5" title="Back to the picture" aria-label="Back to the picture">
+					<X size={14} />
+				</button>
+			</div>
 		{/if}
 
 		<ShaderCanvasControls
