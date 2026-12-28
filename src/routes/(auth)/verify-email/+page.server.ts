@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { readFormField } from '#features/auth/server/auth-session.js';
-import { createPocketBase } from '#lib/pocketbase.js';
+import { readFormField } from '#features/auth/server/form-field.js';
+import { createPocketBase } from '#lib/server/pocketbase.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => ({

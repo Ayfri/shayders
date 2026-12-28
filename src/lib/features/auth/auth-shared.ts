@@ -1,7 +1,8 @@
+import { PUBLIC_POCKETBASE_URL } from '$app/env/public';
 import type { UsersResponse } from '#lib/pocketbase-types.js';
 
-export const AUTH_COOKIE_NAME = 'shayders_auth';
-export const AUTH_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+/** What the layout load declares, invalidating it reloads the signed-in user. */
+export const SESSION_DEPENDENCY = 'app:session';
 
 export interface AuthUser {
 	avatar: string | null;
@@ -27,4 +28,9 @@ export function toAuthUser(record: AuthUserSource | null): AuthUser | null {
 		username: record.username,
 		verified: record.verified ?? false,
 	};
+}
+
+/** PocketBase's file URL, built by hand so the browser doesn't ship the SDK. */
+export function getAvatarUrl(user: { avatar?: string | null; id: string }): string | null {
+	return user.avatar ? `${PUBLIC_POCKETBASE_URL.replace(/\/$/, '')}/api/files/users/${user.id}/${user.avatar}` : null;
 }

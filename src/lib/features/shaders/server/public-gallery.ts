@@ -1,6 +1,6 @@
 import { hydrateShaderContent, type ShaderSource } from '#features/shaders/model/shader-content.js';
 import { getShaderListSort, type ShaderSort, sortShaders } from '#features/shaders/model/shader-list.js';
-import { createPocketBase } from '#lib/pocketbase.js';
+import { createPocketBase } from '#lib/server/pocketbase.js';
 import type { ShadersResponse, UsersResponse } from '#lib/pocketbase-types.js';
 
 export interface GalleryShader extends ShaderSource {

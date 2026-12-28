@@ -1,4 +1,5 @@
-import { createPocketBase, getAvatarUrl } from '#lib/pocketbase.js';
+import { getAvatarUrl } from '#features/auth/auth-shared.js';
+import { createPocketBase } from '#lib/server/pocketbase.js';
 import type { ShadersResponse, TypedPocketBase, UsersResponse } from '#lib/pocketbase-types.js';
 import {
 	SEARCH_PAGE_SHADER_LIMIT,

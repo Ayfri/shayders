@@ -1,4 +1,4 @@
-import { throwIfAuthenticatedApiError } from '#features/auth/auth-client.svelte.js';
+import { throwIfAuthenticatedApiError } from '#features/auth/auth-client.js';
 import type { BinaryChannelType, ChannelEntry } from '../model/shader-content';
 import { optimizeImageFileInWorker } from './image-optimizer';
 import {
@@ -110,7 +110,6 @@ export async function prepareChannelUpload(file: File): Promise<PreparedChannelU
 }
 
 export async function uploadPreparedChannelAsset(
-	token: string,
 	prepared: PreparedChannelUpload,
 	replacingKey?: string | null,
 ): Promise<UploadUrlResponse> {
@@ -123,7 +122,6 @@ export async function uploadPreparedChannelAsset(
 
 	const response = await fetch('/api/upload-url', {
 		method: 'POST',
-		headers: { 'Authorization': `Bearer ${token}` },
 		body: formData,
 	});
 	await throwIfAuthenticatedApiError(response, `Upload failed with HTTP ${response.status}.`);

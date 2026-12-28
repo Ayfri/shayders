@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { GitFork, Info, Pencil } from '@lucide/svelte';
 	import { page } from '$app/state';
-	import { auth } from '#features/auth/auth-client.svelte.js';
 	import { GRAPHICS_APIS, type GraphicsApi } from '#features/shaders/model/graphics-api.js';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 	import { getUserProfilePath } from '#lib/site.js';
@@ -63,7 +62,7 @@
 			{/each}
 		</fieldset>
 
-		{#if auth.isLoggedIn && shaderState.currentShaderId}
+		{#if page.data.sessionUser && shaderState.currentShaderId}
 			<button onclick={onFork} disabled={shaderState.activity !== null} class={forkClass} title={viewOnly ? 'Fork this shader into your account' : 'Fork this shader into a new copy'}>
 				<GitFork size={12} />
 				<span>{shaderState.activity === 'forking' ? 'Forking…' : 'Fork'}</span>

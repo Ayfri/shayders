@@ -1,4 +1,4 @@
-import { createPocketBase } from '#lib/pocketbase.js';
+import { createPocketBase } from '#lib/server/pocketbase.js';
 import type { ShadersResponse, UsersResponse } from '#lib/pocketbase-types.js';
 
 export interface PublicShaderEntry {

@@ -5,12 +5,12 @@ import { hydrateShaderContent } from '#features/shaders/model/shader-content.js'
 import { toIsoDate } from '#lib/site.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
-	const shader = await locals.pb
+	const shader = await locals.session.pb
 		.collection('shaders')
 		.getOne<ShadersResponse<unknown, { user_id?: UsersResponse }>>(params.id, { expand: 'user_id' })
 		.catch(failRecordLoad('Shader not found'));
 
-	const isOwner = locals.user?.id === shader.user_id;
+	const isOwner = (await locals.session.owner(shader.user_id)) !== null;
 	const visiblity = shader.visiblity ?? 'public';
 	if (visiblity === 'private' && !isOwner) {
 		return { isOwner: false, private: true as const };

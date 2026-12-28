@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { ArrowRight, CalendarDays, CloudOff, CodeXml, HardDrive, MailExclamationPoint, RefreshCw, Trash, TriangleAlert } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { auth, logout, requestVerification, throwIfAuthenticatedApiError } from '#features/auth/auth-client.svelte.js';
+	import { endClientSession, throwIfAuthenticatedApiError } from '#features/auth/auth-client.js';
+	import { getAvatarUrl } from '#features/auth/auth-shared.js';
 	import EditProfileSection from '#features/profile/EditProfileSection.svelte';
 	import SeoHead from '#components/SeoHead.svelte';
 	import Button from '#components/ui/Button.svelte';
@@ -11,7 +13,6 @@
 	import ShaderCard from '#features/shaders/preview/ShaderCard.svelte';
 	import ShaderSortNav from '#features/shaders/preview/ShaderSortNav.svelte';
 	import { getVisibilityOption } from '#features/shaders/model/shader-visibility.js';
-	import { getAvatarUrl, pb } from '#lib/pocketbase.js';
 	import { formatDate, plural } from '#lib/format.js';
 	import { buildSiteUrl, getShaderPath, getUserProfilePath, type JsonLdNode, SITE_NAME, toIsoDate } from '#lib/site.js';
 	import {
@@ -25,8 +26,10 @@
 	let { data }: PageProps = $props();
 
 	const isOwner = $derived(data.isOwner);
-	const displayName = $derived((isOwner && auth.user?.name) || data.profileUser.name);
-	const avatarUrl = $derived((isOwner && auth.user && getAvatarUrl(auth.user)) || data.profileUser.avatarUrl);
+	/** Saving the profile only reloads the session, so the owner's name and avatar come from it. */
+	const sessionUser = $derived(page.data.sessionUser);
+	const displayName = $derived((isOwner && sessionUser?.name) || data.profileUser.name);
+	const avatarUrl = $derived((isOwner && sessionUser && getAvatarUrl(sessionUser)) || data.profileUser.avatarUrl);
 
 	const publicShaders = $derived(data.shaders.filter((shader) => shader.visiblity === 'public'));
 	const profileUrl = $derived(buildSiteUrl(getUserProfilePath(data.profileUser.id)));
@@ -55,9 +58,6 @@
 	let deletingId = $state<string | null>(null);
 	let deleteError = $state('');
 
-	let resendLoading = $state(false);
-	let resendError = $state('');
-
 	let confirmDeleteAccount = $state(false);
 	let deletingAccount = $state(false);
 	let deleteAccountError = $state('');
@@ -78,27 +78,11 @@
 			: [{ label: 'Media', value: shaders.reduce((total, shader) => total + shader.mediaCount, 0) }]),
 	]);
 
-	async function resendVerificationCode() {
-		if (!auth.user?.email) return;
-		resendLoading = true;
-		resendError = '';
-		try {
-			await requestVerification(auth.user.email);
-			goto(`/verify-email?${new URLSearchParams({ email: auth.user.email })}`);
-		} catch (err) {
-			resendError = err instanceof Error ? err.message : 'Failed to send verification email.';
-			resendLoading = false;
-		}
-	}
-
 	async function deleteShader(id: string) {
 		deletingId = id;
 		deleteError = '';
 		try {
-			const response = await fetch(`/api/shaders/${id}`, {
-				method: 'DELETE',
-				headers: { Authorization: `Bearer ${pb.authStore.token}` },
-			});
+			const response = await fetch(`/api/shaders/${id}`, { method: 'DELETE' });
 			await throwIfAuthenticatedApiError(response, `Delete shader failed with HTTP ${response.status}.`);
 			deletedIds.add(id);
 		} catch (err) {
@@ -113,12 +97,9 @@
 		deletingAccount = true;
 		deleteAccountError = '';
 		try {
-			const response = await fetch('/api/account', {
-				method: 'DELETE',
-				headers: { Authorization: `Bearer ${pb.authStore.token}` },
-			});
+			const response = await fetch('/api/account', { method: 'DELETE' });
 			await throwIfAuthenticatedApiError(response, `Delete account failed with HTTP ${response.status}.`);
-			logout();
+			await endClientSession();
 			goto('/');
 		} catch (err) {
 			deleteAccountError = err instanceof Error ? err.message : 'Failed to delete account.';
@@ -253,17 +234,18 @@
 					<EditProfileSection initialName={data.profileUser.name} />
 
 					<div class="flex flex-col gap-4">
-						{#if !(auth.user?.verified ?? data.profileUser.verified)}
+						{#if !(sessionUser?.verified ?? data.profileUser.verified)}
 							<div class="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-5">
 								<p class="flex items-center gap-2 text-sm font-medium text-yellow-300"><MailExclamationPoint size={15} /> Email not verified</p>
 								<p class="mt-1.5 text-sm text-muted">Verify your email to unlock full features.</p>
-								{#if resendError}
-									<p class="mt-2 text-xs text-red-300">{resendError}</p>
-								{/if}
-								<Button onclick={resendVerificationCode} disabled={resendLoading} size="sm" class="mt-3">
-									<RefreshCw size={12} class={resendLoading ? 'animate-spin' : ''} />
-									{resendLoading ? 'Sending…' : 'Resend verification email'}
-								</Button>
+								<!-- The verify page runs the action and shows its result. -->
+								<form method="POST" action="/verify-email?/resend">
+									<input type="hidden" name="email" value={sessionUser?.email} />
+									<Button type="submit" size="sm" class="mt-3">
+										<RefreshCw size={12} />
+										Resend verification email
+									</Button>
+								</form>
 							</div>
 						{/if}
 

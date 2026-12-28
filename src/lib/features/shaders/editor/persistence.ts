@@ -5,7 +5,6 @@ import { SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js
 interface ShaderMutationPayload extends ShaderSource {
 	description: string;
 	name: string;
-	token: string;
 	visiblity: string;
 }
 
@@ -92,10 +91,7 @@ function postShaderMutation(payload: ShaderMutationPayload, extra: Record<string
 			visiblity: payload.visiblity,
 			...extra,
 		}),
-		headers: {
-			Authorization: `Bearer ${payload.token}`,
-			'Content-Type': 'application/json',
-		},
+		headers: { 'Content-Type': 'application/json' },
 		method: 'POST',
 	});
 }

@@ -2,33 +2,30 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { LogOut, Plus, Search, X } from '@lucide/svelte';
-	import type { AuthUser } from '#features/auth/auth-shared.js';
-	import { auth, logout } from '#features/auth/auth-client.svelte.js';
+	import { endClientSession } from '#features/auth/auth-client.js';
+	import { getAvatarUrl } from '#features/auth/auth-shared.js';
 	import logo from '#lib/assets/logo.png';
 	import Button from '#components/ui/Button.svelte';
 	import UserAvatar from '#components/ui/UserAvatar.svelte';
 	import SiteSearch from '#features/search/SiteSearch.svelte';
-	import { getAvatarUrl } from '#lib/pocketbase.js';
 	import { getUserProfilePath } from '#lib/site.js';
-
-	interface Props {
-		sessionUser?: AuthUser | null;
-	}
-
-	let { sessionUser = null }: Props = $props();
 
 	let searchOpen = $state(false);
 
-	/** The layout data keeps the user it was loaded with, so `sessionUser` is stale after a logout. */
-	const currentUser = $derived(auth.isHydrated ? auth.user : sessionUser);
+	const currentUser = $derived(page.data.sessionUser);
 	const isEditor = $derived(page.url.pathname === '/new');
 	const isGallery = $derived(page.url.pathname === '/gallery');
 
 	afterNavigate(() => (searchOpen = false));
 
-	function handleLogout() {
-		logout();
-		goto('/login');
+	async function handleLogout() {
+		const response = await fetch('/api/session', { method: 'DELETE' }).catch(() => null);
+		/** Only the server can drop the cookie, without its answer the user is still signed in. */
+		if (!response?.ok) return window.alert('Logout failed, you are still signed in. Try again.');
+
+		/** Before leaving, the editor may cancel the navigation and has to show the user as signed out. */
+		await endClientSession();
+		await goto('/login');
 	}
 </script>
 

@@ -12,7 +12,6 @@ import {
 import { buildShaderAssetUrl } from '#features/shaders/assets/shader-asset-url.js';
 import { formatBytes, getBinaryChannelTypeFromMime, validateBinaryAssetMetadata } from '#features/shaders/assets/shader-asset-policy.js';
 import { SHADER_CONTENT_MAX_BYTES, SHADER_DESCRIPTION_MAX_LENGTH, SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js';
-import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
 import { failRecordLoad } from '#lib/server/pocketbase-errors.js';
 import { copyR2Asset, deleteR2Objects, getObjectHead, getUserAssetPrefix } from '#lib/server/r2.js';
 import { assertWithinQuota, deleteUnreferencedAssets, listReferencedAssetKeys, listUserAssets, measureAssetStorage } from '#lib/server/shader-assets.js';
@@ -110,9 +109,10 @@ async function copyForkedAssets(pb: TypedPocketBase, bucket: R2Bucket, userId: s
 	return new Map(await Promise.all(sizes.keys().map(async (key) => [key, await copyR2Asset(bucket, key, userId)] as const)));
 }
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ locals: { session }, request }) => {
 	const bucket = env.ASSETS_STORAGE;
-	const { pb, user } = await authenticatePocketBaseRequest(request);
+	const user = await session.require();
+	const { pb } = session;
 	const body = parseSaveBody(await request.json().catch(() => null));
 
 	const [previousRecord, forkSource] = await Promise.all([

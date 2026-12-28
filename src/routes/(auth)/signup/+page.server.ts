@@ -1,12 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { readFormField } from '#features/auth/server/auth-session.js';
-import { createPocketBase } from '#lib/pocketbase.js';
-import { describeFormError } from '../form-error.js';
+import { readFormField } from '#features/auth/server/form-field.js';
+import { createPocketBase } from '#lib/server/pocketbase.js';
+import { describeFormError } from '#lib/server/pocketbase-errors.js';
 import { getRedirectPath } from '../redirect-path.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, url }) => {
-	if (locals.user) redirect(303, getRedirectPath(url));
+export const load: PageServerLoad = async ({ locals, url }) => {
+	if (await locals.session.user()) redirect(303, getRedirectPath(url));
 };
 
 export const actions: Actions = {

@@ -2,11 +2,10 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { auth, SessionExpiredError, throwIfAuthenticatedApiError } from '#features/auth/auth-client.svelte.js';
+	import { SessionExpiredError, throwIfAuthenticatedApiError } from '#features/auth/auth-client.js';
 	import EditorPanel from '#features/shaders/editor/EditorPanel.svelte';
 	import ShaderCanvas from '#features/shaders/canvas/ShaderCanvas.svelte';
 	import ShaderInfoModal from '#features/shaders/editor/ShaderInfoModal.svelte';
-	import { pb } from '#lib/pocketbase.js';
 	import { getShaderPath } from '#lib/site.js';
 	import { GRAPHICS_APIS, type GraphicsApi, graphicsApiOf, type ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 	import type { ShaderVisibility } from '#features/shaders/model/shader-visibility.js';
@@ -353,7 +352,7 @@
 	}
 
 	async function saveProject(infoConfirmed = false) {
-		if (!auth.isLoggedIn) {
+		if (!page.data.sessionUser) {
 			const pending = pendingChannels();
 			if (!saveDraftLocally()) window.alert('This browser refused to store the draft. Copy your code before leaving the page.');
 			else if (pending) window.alert(`Draft saved without ${pending}, log in to keep uploaded images and videos.`);
@@ -371,7 +370,7 @@
 			async () => {
 				const shader = currentShader();
 				const previousId = shaderState.currentShaderId;
-				const response = await saveShaderRecord({ ...shader, cleanupKeys: assetCleanupKeys, shaderId: previousId, token: pb.authStore.token });
+				const response = await saveShaderRecord({ ...shader, cleanupKeys: assetCleanupKeys, shaderId: previousId });
 				await throwIfAuthenticatedApiError(response, `Failed to save shader (HTTP ${response.status}).`);
 				const recordId = await readShaderMutationId(response);
 				if (!recordId) return;
@@ -393,7 +392,7 @@
 	async function forkProject() {
 		if (alertPendingChannels()) return;
 		await mutateRecord('forking', 'Failed to fork shader.', async () => {
-			const response = await forkShaderRecord({ ...currentShader(), forkOf: shaderState.currentShaderId, token: pb.authStore.token });
+			const response = await forkShaderRecord({ ...currentShader(), forkOf: shaderState.currentShaderId });
 			await throwIfAuthenticatedApiError(response, `Failed to fork shader (HTTP ${response.status}).`);
 			const recordId = await readShaderMutationId(response);
 			if (recordId) await goto(getShaderPath(recordId));
@@ -443,7 +442,7 @@
 						bind:error
 						bind:uniformValues
 						bind:thumbnails
-						isSavingLocally={!viewOnly && !auth.isLoggedIn}
+						isSavingLocally={!viewOnly && !page.data.sessionUser}
 						{language}
 						onApiChange={switchApi}
 						onOpenInfo={() => (infoModal = 'edit')}

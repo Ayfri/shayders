@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { browser } from '$app/env';
+	import { page } from '$app/state';
 	import { ChevronLeft, ChevronRight, Code, Copy, EllipsisVertical, Layers, type LucideIcon, Pencil, Play, Plus, Save, Settings, Trash, TvMinimal } from '@lucide/svelte';
 	import { convertFromShadertoy, isShadertoyShader } from '#features/shaders/model/shadertoy-converter.js';
 	import GlslEditor from '#features/shaders/editor/GlslEditor.svelte';
@@ -13,7 +14,6 @@
 	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 	import { editorSettings } from '#features/shaders/editor/editor-settings.svelte.js';
 	import type { UniformDescriptor } from '#features/shaders/editor/uniforms.js';
-	import { auth } from '#features/auth/auth-client.svelte.js';
 	import { canAddUserBuffer } from '#features/shaders/editor/buffers.js';
 	import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
@@ -106,7 +106,7 @@
 	const maxSize = $derived(sideBySide.current ? viewportWidth * 0.75 : Math.min(viewportHeight * 0.75, viewportHeight - 220));
 	const saveLabel = $derived.by(() => {
 		if (shaderState.activity === 'saving') return 'Saving…';
-		if (justSaved) return auth.isLoggedIn ? 'Saved' : 'Draft saved';
+		if (justSaved) return page.data.sessionUser ? 'Saved' : 'Draft saved';
 		return 'Save';
 	});
 	const hasCommon = $derived(buffers.some((buffer) => buffer.id === 'common'));
@@ -365,7 +365,7 @@
 						size="toolbar"
 						class="pointer-coarse:min-h-9"
 						mono
-						title={auth.isLoggedIn ? 'Save shader (Ctrl+S)' : 'Save locally (Ctrl+S)'}
+						title={page.data.sessionUser ? 'Save shader (Ctrl+S)' : 'Save locally (Ctrl+S)'}
 					>
 						<Save size={12} />
 						<span aria-live="polite">{saveLabel}</span>

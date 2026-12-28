@@ -11,7 +11,6 @@ import {
 	getBinaryChannelTypeFromMime,
 	validateBinaryAssetMetadata,
 } from '#features/shaders/assets/shader-asset-policy.js';
-import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
 import { deleteR2Objects, putR2Asset } from '#lib/server/r2.js';
 import { assertWithinQuota, listReferencedAssetKeys, listUserAssets, measureAssetStorage } from '#lib/server/shader-assets.js';
 
@@ -43,11 +42,12 @@ function parseMetadata(value: FormDataEntryValue | null, file: File): UploadUrlR
 	};
 }
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ locals: { session }, request }) => {
 	if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) error(413, 'Upload is too large.');
 
 	const bucket = env.ASSETS_STORAGE;
-	const { pb, user } = await authenticatePocketBaseRequest(request);
+	const user = await session.require();
+	const { pb } = session;
 	const formData = await request.formData().catch(() => error(400, 'Invalid upload payload.'));
 
 	const file = formData.get('file');

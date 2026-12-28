@@ -1,14 +1,18 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts for information about these interfaces.
 /// <reference types="@cloudflare/workers-types" />
 
-import type { TypedPocketBase, UsersResponse } from '#lib/pocketbase-types.js';
+import type { AuthUser } from '#features/auth/auth-shared.js';
+import type { Session } from '#features/auth/server/session.js';
 
 declare global {
 	namespace App {
 		interface Locals {
-			/** Per-request client carrying the visitor's session, so PocketBase API rules apply to them. */
-			pb: TypedPocketBase;
-			user: UsersResponse | null;
+			session: Session;
+		}
+
+		interface PageData {
+			/** From the root layout, `null` for a visitor. */
+			sessionUser: AuthUser | null;
 		}
 	}
 

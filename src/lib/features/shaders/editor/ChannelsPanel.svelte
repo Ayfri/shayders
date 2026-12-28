@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { auth, SessionExpiredError } from '#features/auth/auth-client.svelte.js';
+	import { page } from '$app/state';
+	import { SessionExpiredError } from '#features/auth/auth-client.js';
 	import {
 		createLocalChannelEntry,
 		createUploadedChannelEntry,
@@ -12,7 +13,6 @@
 	import { formatBytes, SHADER_FILE_ACCEPT } from '#features/shaders/assets/shader-asset-policy.js';
 	import ChannelSlot from '#features/shaders/editor/ChannelSlot.svelte';
 	import { CHANNEL_SLOT_IDS, type ChannelEntry, type ShaderBuffer } from '#features/shaders/model/shader-content.js';
-	import { pb } from '#lib/pocketbase.js';
 
 	interface Props {
 		buffers?: ShaderBuffer[];
@@ -113,13 +113,13 @@
 		try {
 			setMessage(id, getPreparationStatusLabel(file));
 			prepared = await prepareChannelUpload(file);
-			if (!auth.isLoggedIn) {
+			if (!page.data.sessionUser) {
 				keepLocalPreview(id, existing, prepared, 'Local preview only. Log in to persist assets.', 4000);
 				return;
 			}
 
 			setMessage(id, getUploadStatusLabel(prepared));
-			const upload = await uploadPreparedChannelAsset(pb.authStore.token, prepared, existing?.storageKey);
+			const upload = await uploadPreparedChannelAsset(prepared, existing?.storageKey);
 			revokeObjectUrl(existing?.url);
 			onChannelChange?.(createUploadedChannelEntry(id, existing, upload));
 			setMessage(id, `Uploaded ${formatBytes(upload.asset.size)}. ${formatBytes(upload.quota.usedBytes)} / ${formatBytes(upload.quota.totalBytes)} used.`);
@@ -138,7 +138,7 @@
 
 <!-- Capped to a third of the panel like Built-ins, so the code keeps the last third when both are open. -->
 <div class="grid max-h-1/3 shrink-0 grid-cols-2 gap-2 overflow-y-auto border-b border-border bg-panel p-3">
-	{#if !auth.isLoggedIn}
+	{#if !page.data.sessionUser}
 		<div class="col-span-2 rounded border border-border bg-background/60 px-2 py-1.5 text-10 leading-relaxed text-muted">
 			Images are still optimized in a worker, but uploads stay local until you log in. Buffer and webcam channels still work normally.
 		</div>

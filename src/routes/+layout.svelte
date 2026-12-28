@@ -1,10 +1,9 @@
 <script lang="ts">
 	import '#lib/layout.css';
 	import { VERSION } from '@sveltejs/kit';
-	import { untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { afterNavigate, snapshot } from '$app/navigation';
 	import { page } from '$app/state';
-	import { hydrateAuth } from '#features/auth/auth-client.svelte.js';
 	import Footer from '#components/layout/Footer.svelte';
 	import Header from '#components/layout/Header.svelte';
 	import {
@@ -19,11 +18,9 @@
 		SITE_URL,
 	} from '#lib/site.js';
 	import type { Snippet } from 'svelte';
-	import type { LayoutServerData } from './$types.js';
 
 	interface Props {
 		children: Snippet;
-		data: LayoutServerData;
 	}
 
 	const siteStructuredData = serializeJsonLd([
@@ -68,15 +65,12 @@
 		},
 	]);
 
-	let { children, data }: Props = $props();
-	const sessionUser = $derived(data.sessionUser ?? null);
+	let { children }: Props = $props();
 	/** Editor pages fill the viewport, the footer scrolls with the content everywhere else. */
 	const showFooter = $derived(!['/new', '/shader/'].some((path) => page.url.pathname.startsWith(path)));
 
-	$effect(() => {
-		const user = sessionUser;
-		untrack(() => hydrateAuth(user));
-	});
+	/** Browsers may still hold a PocketBase token in localStorage, where any script can read it. Temporary cleanup, revisit after 2027-03. */
+	onMount(() => localStorage.removeItem('pocketbase_auth'));
 
 	let main: HTMLElement;
 	/** SvelteKit only handles the window scroll, the scrolling element here is `main`. */
@@ -113,7 +107,7 @@
 </svelte:head>
 
 <div class="flex flex-col h-dvh">
-	<Header {sessionUser} />
+	<Header />
 	<!-- `relative` keeps absolutely positioned descendants from growing the document, which would let anchor jumps scroll the header away. -->
 	<main bind:this={main} class="relative flex-1 min-h-0 overflow-y-auto">
 		<div class={showFooter ? 'flex min-h-full flex-col' : 'h-full'}>

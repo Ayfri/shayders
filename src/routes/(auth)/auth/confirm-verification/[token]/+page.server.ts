@@ -1,4 +1,4 @@
-import { createPocketBase } from '#lib/pocketbase.js';
+import { createPocketBase } from '#lib/server/pocketbase.js';
 import { failUnavailable, hasStatus } from '#lib/server/pocketbase-errors.js';
 import type { PageServerLoad } from './$types';
 
