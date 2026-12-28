@@ -3,6 +3,7 @@ import { AUTH_COOKIE_NAME } from '#features/auth/auth-shared.js';
 import { clearAuthCookie, setAuthCookie } from '#features/auth/server/auth-session.js';
 import { createPocketBase } from '#lib/pocketbase.js';
 import type { UsersResponse } from '#lib/pocketbase-types.js';
+import { hasStatus } from '#lib/server/pocketbase-errors.js';
 
 /** No full CSP yet: Monaco workers, blob textures and the inline gtag snippet need a nonce setup, so only framing and sniffing are locked down. */
 const SECURITY_HEADERS = [
@@ -26,9 +27,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 			const authData = await pb.collection('users').authRefresh<UsersResponse>();
 			setAuthCookie(event.cookies, authData.token);
 			event.locals.user = authData.record;
-		} catch {
+		} catch (err) {
 			pb.authStore.clear();
-			clearAuthCookie(event.cookies);
+			/** During an outage the page renders signed out but the cookie stays, so the session is back on the next load. */
+			if (hasStatus(err, 401, 403)) clearAuthCookie(event.cookies);
+			else console.error('Failed to refresh a session:', err);
 		}
 	}
 

@@ -53,12 +53,9 @@ export function hydrateAuth(nextUser: AuthUser | null): void {
 
 	hasHydratedAuth = true;
 	const token = readAuthCookieToken();
-	if (token && nextUser) {
-		pb.authStore.save(token, { ...nextUser, collectionId: '_pb_users_auth_', collectionName: 'users' });
-		return;
-	}
-
-	pb.authStore.clear();
+	if (token && nextUser) pb.authStore.save(token, { ...nextUser, collectionId: '_pb_users_auth_', collectionName: 'users' });
+	/** The server drops the cookie of a refused session, one left without a user means it could not check it: keep it for the next load. */
+	else if (!token) pb.authStore.clear();
 }
 
 export class SessionExpiredError extends Error {
