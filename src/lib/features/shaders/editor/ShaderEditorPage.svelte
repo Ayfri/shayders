@@ -16,6 +16,7 @@
 		canAddUserBuffer,
 		convertBuffers,
 		duplicateUserBuffer,
+		findCommonCode,
 		removeUserBuffer,
 		resolveInitialBuffers,
 		resolveInitialChannels,
@@ -252,7 +253,8 @@
 	}
 
 	const uniformCatalog = $derived(buildUniformCatalog(buffers, editorValue, language));
-	const presentNames = $derived(new Set(parseUniforms(editorValue).map((uniform) => uniform.name)));
+	const presentNames = $derived(new Set(parseUniforms(editorValue).map(({ name }) => name)));
+	const commonNames = $derived(new Set(activeBufferId === 'common' ? [] : parseUniforms(findCommonCode(buffers)).map(({ name }) => name)));
 
 	function toggleUniform(name: string, type: string) {
 		editorValue = presentNames.has(name) ? removeUniformLine(editorValue, name) : addUniformLine(editorValue, name, type);
@@ -478,6 +480,7 @@
 		onRun={run}
 		uniforms={uniformCatalog}
 		{uniformValues}
+		{commonNames}
 		{presentNames}
 		onToggleUniform={toggleUniform}
 		bind:panelOpen

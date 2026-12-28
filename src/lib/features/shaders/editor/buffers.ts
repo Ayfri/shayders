@@ -45,11 +45,16 @@ const NEW_BUFFER_CODE: Readonly<Record<GraphicsApi, () => string>> = {
 	webgpu: () => defaultWgslBufferShader,
 };
 
+export function findCommonCode(buffers: ShaderBuffer[]): string {
+	return buffers.find((buffer) => buffer.id === 'common')?.code ?? '';
+}
+
 /** @param compute Fill it with a compute shader, WGSL only. */
 export function addUserBuffer(buffers: ShaderBuffer[], language: ShaderLanguage, compute = false): { activeBufferId: string; buffers: ShaderBuffer[] } {
 	const nextIndex = findNextBufferIndex(buffers);
 	const nextId = `buf${nextIndex}`;
 	const newUniformName = BUFFER_UNIFORM_NAMES[listUserBuffers(buffers).length];
+	const common = findCommonCode(buffers);
 
 	return {
 		activeBufferId: nextId,
@@ -57,7 +62,7 @@ export function addUserBuffer(buffers: ShaderBuffer[], language: ShaderLanguage,
 			...buffers.map((buffer) => (
 				buffer.id === 'common' || language === 'wgsl'
 					? buffer
-					: { ...buffer, code: addUniformLine(buffer.code, newUniformName, 'sampler2D') }
+					: { ...buffer, code: addUniformLine(buffer.code, newUniformName, 'sampler2D', common) }
 			)),
 			{ code: compute ? defaultWgslComputeShader : NEW_BUFFER_CODE[graphicsApiOf(language, buffers)](), id: nextId, label: `Buffer ${nextIndex}` },
 		],
@@ -66,12 +71,13 @@ export function addUserBuffer(buffers: ShaderBuffer[], language: ShaderLanguage,
 
 export function applyChannelUniform(buffers: ShaderBuffer[], channelId: number, isActive: boolean): ShaderBuffer[] {
 	const uniformName = `uChannel${channelId}`;
+	const common = findCommonCode(buffers);
 	return buffers.map((buffer) => {
 		if (buffer.id === 'common') return buffer;
 		return {
 			...buffer,
 			code: isActive
-				? addUniformLine(buffer.code, uniformName, 'sampler2D')
+				? addUniformLine(buffer.code, uniformName, 'sampler2D', common)
 				: removeUniformLine(buffer.code, uniformName),
 		};
 	});

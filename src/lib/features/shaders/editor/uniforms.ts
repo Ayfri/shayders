@@ -1,4 +1,5 @@
 import { UNIFORM_DOCS } from '#lib/glsl/builtins.js';
+import { type Declaration, GlslUnit } from '#lib/glsl/unit.js';
 import { WGSL_INPUTS } from '#lib/wgsl/inputs.js';
 import type { ShaderLanguage } from '#features/shaders/model/graphics-api.js';
 import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
@@ -25,25 +26,30 @@ export const UNIFORM_CATALOG_BASE = [
 	{ name: 'uTime', type: 'float' },
 ] as const satisfies readonly UniformDescriptor[];
 
-export function addUniformLine(code: string, name: string, type: string): string {
-	if (new RegExp(`\\buniform\\s+\\S+\\s+${name}\\s*;`).test(code)) return code;
+const COMMENT_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 
-	const line = `uniform ${type} ${name};`;
-	const lines = code.split('\n');
-	let insertAt = 0;
-	let lastPrecision = -1;
-	let lastUniform = -1;
+function uniformsOf(unit: GlslUnit): Declaration[] {
+	return unit.declarations.filter(({ kind }) => kind === 'uniform');
+}
 
-	for (let i = 0; i < lines.length; i += 1) {
-		if (/^\s*precision\s/.test(lines[i])) lastPrecision = i;
-		if (/^\s*uniform\s/.test(lines[i])) lastUniform = i;
+/** @param common Code of Common, compiled above every pass: a uniform it declares can't be declared again. */
+export function addUniformLine(code: string, name: string, type: string, common = ''): string {
+	const unit = new GlslUnit(code);
+	const uniforms = uniformsOf(unit);
+	if ([...uniforms, ...parseUniforms(common)].some((uniform) => uniform.name === name)) return code;
+
+	/** Below the last uniform, else below the last precision statement, else below `#version`. */
+	const precision = unit.tokens.findLastIndex(({ text }) => text === 'precision');
+	const anchor = uniforms.at(-1)?.statementEnd ?? (precision >= 0 ? unit.statementEnd(precision) : unit.codeStart > 0 ? 0 : -1);
+	let insertAt = anchor < 0 ? 0 : unit.position(unit.tokens[anchor].end).line;
+	/** A block comment opened on that line would swallow the new one. */
+	for (const { 0: comment, index } of code.matchAll(COMMENT_RE)) {
+		const last = unit.position(index + comment.length).line;
+		if (unit.position(index).line <= insertAt && insertAt < last) insertAt = last;
 	}
 
-	if (lastUniform >= 0) insertAt = lastUniform + 1;
-	else if (lastPrecision >= 0) insertAt = lastPrecision + 1;
-	else if (/^\s*#\s*version\b/.test(lines[0])) insertAt = 1;
-
-	lines.splice(insertAt, 0, line);
+	const lines = code.split('\n');
+	lines.splice(insertAt, 0, `uniform ${type} ${name};`);
 	return lines.join('\n');
 }
 
@@ -82,15 +88,7 @@ export function buildUniformCatalog(buffers: ShaderBuffer[], code: string, langu
 }
 
 export function parseUniforms(code: string): UniformDescriptor[] {
-	const regex = /^\s*uniform\s+(\w+)\s+(\w+)\s*;/gm;
-	const results: UniformDescriptor[] = [];
-	let match: RegExpExecArray | null;
-
-	while ((match = regex.exec(code)) !== null) {
-		results.push({ name: match[2], type: match[1] });
-	}
-
-	return results;
+	return uniformsOf(new GlslUnit(code));
 }
 
 /**
@@ -105,10 +103,24 @@ export function removeBufferUniform(code: string, removedIndex: number): string 
 	});
 }
 
+/** Takes `name` out of every declaration of it, a list keeps its other names. Comments stay. */
 export function removeUniformLine(code: string, name: string): string {
-	return code.replace(
-		new RegExp(`[ \\t]*uniform\\s+\\S+\\s+${name}\\s*;[ \\t]*\\n?`, 'm'),
-		'',
-	);
+	const unit = new GlslUnit(code);
+	/** From the end, the offsets of the declarations above stay valid. */
+	return uniformsOf(unit).filter((uniform) => uniform.name === name).reduceRight((text, uniform) => {
+		const { declaratorEnd, declaratorStart, siblings, statementEnd, statementStart } = uniform;
+		if (siblings.length > 1) {
+			const next = siblings[siblings.indexOf(uniform) + 1];
+			/** Up to the next name, or from the comma before the last one. */
+			const from = unit.tokens[next ? declaratorStart : declaratorStart - 1].start;
+			const to = next ? unit.tokens[next.declaratorStart].start : unit.tokens[declaratorEnd - 1].end;
+			const comments = text.slice(from, to).match(/\/\*[\s\S]*?\*\/|\/\/[^\n]*\n/g)?.join('') ?? '';
+			return text.slice(0, from) + comments + text.slice(to);
+		}
+		const head = text.slice(0, unit.tokens[statementStart].start).replace(/[ \t]+$/, '');
+		const tail = text.slice(unit.tokens[statementEnd].end).replace(/^[ \t]+/, '');
+		/** The line break goes with the statement only when it was alone on its line. */
+		return head + (/(?:^|\n)$/.test(head) ? tail.replace(/^\r?\n/, '') : tail);
+	}, code);
 }
 

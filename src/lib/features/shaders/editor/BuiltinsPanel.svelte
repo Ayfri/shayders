@@ -143,6 +143,8 @@
 	interface Props {
 		/** Decides the language of the listed functions. */
 		api?: GraphicsApi;
+		/** Uniforms Common declares for this buffer, only removable from there. */
+		commonNames?: Set<string>;
 		/** GLSL only, WGSL shaders read every input without declaring it. */
 		onToggle?: (name: string, type: string) => void;
 		open?: boolean;
@@ -151,7 +153,7 @@
 		values?: Record<string, string>;
 	}
 
-	let { api = 'webgl', onToggle, open = $bindable(false), presentNames = new Set(), uniforms = [], values = {} }: Props = $props();
+	let { api = 'webgl', commonNames = new Set(), onToggle, open = $bindable(false), presentNames = new Set(), uniforms = [], values = {} }: Props = $props();
 
 	let query = $state('');
 	let expanded = $state<string | null>(null);
@@ -252,9 +254,12 @@
 			{#if visibleUniforms.length > 0}
 				{@render sectionTitle(isWgsl ? 'Inputs' : 'Uniforms')}
 				{#each visibleUniforms as u (u.name)}
-					{const present = $derived(isWgsl || presentNames.has(u.name))}
+					{const removable = $derived(presentNames.has(u.name))}
+					{const present = $derived(isWgsl || removable || commonNames.has(u.name))}
 					<div class="flex items-baseline gap-1 px-4 py-1 hover:bg-panel group">
-						{#if !isWgsl}
+						{#if !isWgsl && present && !removable}
+							<span title="Declared in Common" class="flex w-3.5 shrink-0 items-center justify-center self-center"><span class="block size-1.5 rounded-full bg-green-400/70"></span></span>
+						{:else if !isWgsl}
 							<button
 								onclick={() => onToggle?.(u.name, u.type)}
 								title={present ? `Remove uniform ${u.name}` : `Add uniform ${u.name}`}

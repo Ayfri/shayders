@@ -27,6 +27,8 @@
 		onRun?: () => void;
 		uniforms: UniformDescriptor[];
 		uniformValues?: Record<string, string>;
+		/** Uniforms Common declares for this buffer. */
+		commonNames?: Set<string>;
 		presentNames?: Set<string>;
 		onToggleUniform?: (name: string, type: string) => void;
 		panelOpen?: boolean;
@@ -58,6 +60,7 @@
 		onRun,
 		uniforms,
 		uniformValues = {},
+		commonNames = new Set(),
 		presentNames = new Set(),
 		onToggleUniform,
 		panelOpen = $bindable(false),
@@ -386,7 +389,7 @@
 			<ChannelsPanel {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
 		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onBufferEdit} {onPreview} {onRun} onBufferFocus={onTabChange} />
-		<BuiltinsPanel api={bufferApi} {uniforms} values={uniformValues} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
+		<BuiltinsPanel api={bufferApi} {uniforms} values={uniformValues} {commonNames} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />
 	</div>
 {/if}
 
