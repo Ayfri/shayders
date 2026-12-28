@@ -13,6 +13,7 @@ import { buildShaderAssetUrl } from '#features/shaders/assets/shader-asset-url.j
 import { formatBytes, getBinaryChannelTypeFromMime, validateBinaryAssetMetadata } from '#features/shaders/assets/shader-asset-policy.js';
 import { SHADER_CONTENT_MAX_BYTES, SHADER_DESCRIPTION_MAX_LENGTH, SHADER_NAME_MAX_LENGTH } from '#features/shaders/model/shader-domain.js';
 import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
+import { failRecordLoad } from '#lib/server/pocketbase-errors.js';
 import { copyR2Asset, deleteR2Objects, getObjectHead, getUserAssetPrefix } from '#lib/server/r2.js';
 import { assertWithinQuota, deleteUnreferencedAssets, readAssetStorage } from '#lib/server/shader-assets.js';
 
@@ -67,7 +68,7 @@ function isBinaryChannel(channel: PersistedShaderChannel): channel is BinaryChan
 function getShader(pb: TypedPocketBase, id: string) {
 	return pb.collection('shaders')
 		.getOne(id, { fields: 'id,user_id,content,visiblity' })
-		.catch(() => error(404, 'Shader not found.'));
+		.catch(failRecordLoad('Shader not found.'));
 }
 
 /** Like deletion, only keys under the owner's prefix are trusted, content may have been written straight to PocketBase. */

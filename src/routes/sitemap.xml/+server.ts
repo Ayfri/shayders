@@ -1,4 +1,5 @@
 import type { RequestHandler } from '@sveltejs/kit';
+import { failUnavailable } from '#lib/server/pocketbase-errors.js';
 import { listPublicShaders } from '#lib/server/public-shaders.js';
 import { buildSiteUrl, getShaderPath, getUserProfilePath, toIsoDate } from '#lib/site.js';
 
@@ -9,10 +10,8 @@ function escapeXml(text: string): string {
 }
 
 export const GET: RequestHandler = async () => {
-	const shaders = await listPublicShaders().catch((error: unknown) => {
-		console.error('Failed to list shaders for the sitemap:', error);
-		return [];
-	});
+	/** Search engines keep the sitemap they have on a 503, one without shaders would replace it. */
+	const shaders = await listPublicShaders().catch(failUnavailable);
 
 	/** Shaders come sorted by `-updated`, so the first one seen per author is their latest activity. */
 	const authors = new Map<string, string>();

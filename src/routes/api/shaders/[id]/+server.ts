@@ -3,6 +3,7 @@ import { env, waitUntil } from 'cloudflare:workers';
 import type { RequestHandler } from './$types';
 import { extractStoredAssetKeys } from '#features/shaders/model/shader-content.js';
 import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
+import { failRecordLoad } from '#lib/server/pocketbase-errors.js';
 import { deleteUnreferencedAssets } from '#lib/server/shader-assets.js';
 
 export const DELETE: RequestHandler = async ({ request, params }) => {
@@ -10,7 +11,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 
 	const shader = await pb.collection('shaders')
 		.getOne(params.id, { fields: 'user_id,content' })
-		.catch(() => error(404, 'Shader not found.'));
+		.catch(failRecordLoad('Shader not found.'));
 	if (shader.user_id !== user.id) error(403, 'Unauthorized.');
 
 	await pb.collection('shaders').delete(params.id);
