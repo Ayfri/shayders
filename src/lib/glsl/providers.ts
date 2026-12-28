@@ -5,9 +5,10 @@ import { GLSL_PREPROCESSOR, glslKeywords, keywordDoc, PREDEFINED_MACRO_DOCS, pre
 import { documentOf, type GlslFunction, type GlslVariable, variableOf } from '#lib/glsl/analyze.js';
 import { registerCodeActions } from '#lib/glsl/code-actions.js';
 import { type ColorPreviewListener, registerColorProvider } from '#lib/glsl/color-provider.js';
+import { registerReferences, registerRename, resolveSymbol } from '#lib/glsl/references.js';
 import { registerSemanticTokens } from '#lib/glsl/semantic-tokens.js';
-import { acceptsType, GlslUnit, overloadParamTypes, type Range, SCALARS, STATEMENT_KEYWORDS, stripComments } from '#lib/glsl/unit.js';
-import { enclosingCall, modelOf, modelUnit } from '#lib/glsl/workspace.js';
+import { acceptsType, type GlslUnit, overloadParamTypes, type Range, SCALARS, STATEMENT_KEYWORDS, stripComments } from '#lib/glsl/unit.js';
+import { chainStart, chainType, codeAt, enclosingCall, findField, modelOf, modelUnit } from '#lib/glsl/workspace.js';
 
 const DISPOSABLES_KEY = '__glslProviderDisposables';
 const GOTO_POSITION_COMMAND_ID = '__glslGotoPosition';
@@ -21,6 +22,8 @@ export function registerGlslProviders(monaco: typeof Monaco, onColorPreview?: Co
 		registerCompletion(monaco),
 		registerHover(monaco),
 		registerDefinition(monaco),
+		registerReferences(monaco),
+		registerRename(monaco),
 		registerSignatureHelp(monaco),
 		registerInlayHints(monaco),
 		registerSemanticTokens(monaco),
@@ -212,26 +215,6 @@ function parseBuiltinOverloads(signature: string): BuiltinOverload[] {
 			return { raw, returnType, functionName, params };
 		})
 		.filter((overload): overload is BuiltinOverload => overload !== null);
-}
-
-/** A `#define` is a single token, the code inside one is read on its own, with the buffer as shared scope. */
-function codeAt(unit: GlslUnit, offset: number): { offset: number; unit: GlslUnit } {
-	const token = unit.tokens.findLast((candidate) => candidate.start < offset);
-	if (token?.kind !== 'directive' || offset > token.end) return { offset, unit };
-	return { offset: offset - token.start - 1, unit: new GlslUnit(unit.source.slice(token.start + 1, token.end), [unit, ...unit.shared]) };
-}
-
-/** `GlslUnit.typeBefore` reading through indexing, `lights[i].color`: an index keeps the declared type, the element type of an array. */
-function chainType(unit: GlslUnit, index: number): string | null {
-	if (unit.text(index) === ']') return unit.match[index] > 0 ? chainType(unit, unit.match[index] - 1) : null;
-	if (unit.text(index - 1) === '.') return unit.memberType(chainType(unit, index - 2), unit.text(index));
-	return unit.resolveDeclaration(unit.text(index), index)?.type ?? unit.typeBefore(index);
-}
-
-/** First token of the member chain ending at token `index`: `a.b[i].c`, `map(p).d`. */
-function chainStart(unit: GlslUnit, index: number): number {
-	if (unit.text(index) === ']' || unit.text(index) === ')') return chainStart(unit, unit.match[index] - 1);
-	return unit.text(index - 1) === '.' ? chainStart(unit, index - 2) : index;
 }
 
 function formatGlslCodeBlock(lines: string[]): string {
@@ -544,12 +527,6 @@ function typeHover(name: string, typeDoc: GlslTypeDoc, es3: boolean, unit: GlslU
 	];
 }
 
-function findField(unit: GlslUnit, type: string, name: string) {
-	const owner = [unit, ...unit.shared].find((source) => source.structs.has(type));
-	const field = owner && documentOf(owner).structs.find((struct) => struct.name === type)?.fields.find((candidate) => candidate.name === name);
-	return field ? { field, owner } : null;
-}
-
 /** Hover of the identifier after a `.`: struct field or swizzle. */
 function memberHover(monaco: typeof Monaco, model: Monaco.editor.ITextModel, unit: GlslUnit, index: number, name: string): HoverSections | null {
 	if (unit.text(index - 1) !== '.') return null;
@@ -657,30 +634,8 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 function registerDefinition(monaco: typeof Monaco): Monaco.IDisposable {
 	return monaco.languages.registerDefinitionProvider('glsl', {
 		provideDefinition(model, position): Monaco.languages.Definition | null {
-			const word = model.getWordAtPosition(position);
-			if (!word) return null;
-
-			const unit = modelUnit(monaco, model);
-			const offset = model.getOffsetAt({ column: word.startColumn, lineNumber: position.lineNumber });
-			const code = codeAt(unit, offset);
-			const at = code.unit.tokens.findLastIndex((token) => token.start <= code.offset);
-			const owner = code.unit.text(at - 1) === '.' ? chainType(code.unit, at - 2) : null;
-			const member = owner ? findField(code.unit, owner, word.word) : null;
-			if (code.unit.text(at - 1) === '.' && !member) return null;
-			const local = unit.resolveDeclaration(word.word, unit.tokens.findLastIndex((token) => token.start <= offset));
-			const candidates = member ? [{ source: member.owner, symbol: member.field }] : local?.fn
-				? [{ source: unit, symbol: variableOf(unit, local) }]
-				: [unit, ...unit.shared].flatMap((source) => {
-					const { defines, functions, structs, variables } = documentOf(source);
-					return [...functions, ...structs, ...variables, ...defines].map((symbol) => ({ source, symbol }));
-				});
-			const found = candidates.find(({ symbol }) => symbol.name === word.word);
-			if (!found) return null;
-			const { column, line } = found.symbol;
-			return {
-				range: new monaco.Range(line, column, line, column + word.word.length),
-				uri: modelOf(monaco, model, found.source).uri,
-			};
+			const found = resolveSymbol(monaco, model, position)?.references[0];
+			return found ? { range: found.range, uri: found.model.uri } : null;
 		},
 	});
 }

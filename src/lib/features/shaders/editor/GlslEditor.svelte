@@ -53,6 +53,7 @@
 	let analysisTimer = 0;
 	/** The last change came from outside of the editor, like a slider. */
 	let replacedLast = false;
+	/** Set while the component writes in the models, so their listeners only report what the editor changed. */
 	let settingExternalValue = false;
 	let workspaceId = '';
 
@@ -70,7 +71,14 @@
 
 	function ensureWorkspaceModel(monaco: typeof Monaco, buffer: ShaderBuffer): Monaco.editor.ITextModel {
 		const uri = monaco.Uri.from({ authority: workspaceId, path: `/${buffer.id}`, scheme: WORKSPACE_SCHEME });
-		const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(buffer.code, language, uri);
+		let model = monaco.editor.getModel(uri);
+		if (!model) {
+			const created = monaco.editor.createModel(buffer.code, language, uri);
+			created.onDidChangeContent(() => {
+				if (!settingExternalValue && editor?.getModel() !== created) onBufferEdit(buffer.id, created.getValue());
+			});
+			model = created;
+		}
 		modelLabels.set(model, buffer.label);
 		return model;
 	}
@@ -149,12 +157,14 @@
 				if (model.uri.scheme === WORKSPACE_SCHEME && model.uri.authority === workspaceId) onPreview?.(bufferIdFromPath(model.uri.path), code);
 			};
 			registerGlslProviders(monaco, previewColor);
-			disposables.push(registerWgsl(monaco, previewColor, (model, code) => onBufferEdit(bufferIdFromPath(model.uri.path), code)));
+			disposables.push(registerWgsl(monaco, previewColor));
 
 			for (const buffer of buffers) ensureWorkspaceModel(monaco, buffer);
 			const initialModel = getWorkspaceModel(monaco, activeBufferId) ?? getWorkspaceModels(monaco)[0] ?? null;
 			if (initialModel?.uri.path === `/${activeBufferId}` && initialModel.getValue() !== value) {
+				settingExternalValue = true;
 				initialModel.setValue(value);
+				settingExternalValue = false;
 			}
 
 			const instance = monaco.editor.create(container, {
@@ -304,10 +314,12 @@
 		for (const model of getWorkspaceModels(monaco)) {
 			if (!ids.has(bufferIdFromPath(model.uri.path))) model.dispose();
 		}
+		settingExternalValue = true;
 		for (const buffer of buffers) {
 			const model = ensureWorkspaceModel(monaco, buffer);
 			if (buffer.id !== activeBufferId && model.getValue() !== buffer.code) model.setValue(buffer.code);
 		}
+		settingExternalValue = false;
 		const activeModel = getWorkspaceModel(monaco, activeBufferId);
 		if (activeModel && editor.getModel() !== activeModel) editor.setModel(activeModel);
 		scheduleAnalysis(monaco);

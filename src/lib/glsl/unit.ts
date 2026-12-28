@@ -160,9 +160,12 @@ export class GlslUnit {
 	readonly functions: FunctionInfo[] = [];
 	readonly declarations: Declaration[] = [];
 	readonly structs = new Map<string, StructInfo>();
+	/** Struct of each field declaration by name token, null for an anonymous one. `structs` only keeps the last definition of a name. */
+	readonly fieldNames = new Map<number, string | null>();
 	readonly defines = new Map<string, MacroInfo>();
 	/** Identifiers of every `#define` body, redefinitions included, the parameters of each macro left out. */
 	readonly macroWords = new Set<string>();
+	/** Statements declaring a name, struct fields included: the lint doesn't read them as expressions. */
 	readonly declarationStarts = new Set<number>();
 	/** Name indexes, scope resolution runs for every identifier of the lint pass. */
 	private readonly declarationsByName = new Map<string, Declaration[]>();
@@ -451,7 +454,7 @@ export class GlslUnit {
 				continue;
 			}
 			if (text === 'struct') {
-				i = this.scanStruct(i);
+				i = this.parseInstances(i, this.scanStruct(i), fn, blockEnds.at(-1) ?? this.tokens.length);
 				continue;
 			}
 			if (!this.isStatementStart(i) || this.tokens[i].kind !== 'ident') continue;
@@ -484,12 +487,33 @@ export class GlslUnit {
 			const token = this.tokens[i];
 			if (token.text === ';') type = null;
 			else if (token.kind === 'ident' && !DECLARATION_QUALIFIERS.has(token.text)) {
-				if (type === null) type = token.text;
-				else fields.set(token.text, { nameIndex: i, type });
+				if (type === null) {
+					type = token.text;
+					this.declarationStarts.add(i);
+				} else {
+					fields.set(token.text, { nameIndex: i, type });
+					this.fieldNames.set(i, named ? this.text(index + 1) : null);
+				}
 			} else if (token.text === '[' && this.match[i] > i) i = this.match[i];
 		}
 		if (named) this.structs.set(this.text(index + 1), { fields, name: this.text(index + 1), nameIndex: index + 1, start: index });
 		return this.match[open];
+	}
+
+	/** Declares the names between the `}` of the struct at `index` and its `;`, returns the index of the last token read. */
+	private parseInstances(index: number, close: number, fn: FunctionInfo | null, scopeEnd: number): number {
+		if (close === index || this.tokens[close + 1]?.kind !== 'ident') return close;
+		let start = index;
+		while (DECLARATION_QUALIFIERS.has(this.text(start - 1))) start--;
+		/** An anonymous struct has no type name, `struct` names no other type. */
+		const type = this.tokens[index + 1].kind === 'ident' ? this.text(index + 1) : 'struct';
+		const end = this.parseDeclarators(start, index, close + 1, type, fn, scopeEnd);
+		if (end === start) return close;
+		this.declarationStarts.add(close + 1);
+		const instance = this.declarations.at(-1);
+		/** The `;` stands for a next name: removing a lone instance then keeps the struct, which the code may use elsewhere. */
+		if (instance?.statementStart === start && instance.siblings.length === 1) instance.siblings = [instance, { ...instance, declaratorStart: end }];
+		return end;
 	}
 
 	/** Index after the qualifiers starting at `index`, `layout(…)` included. */
@@ -557,18 +581,25 @@ export class GlslUnit {
 	/** Parses `[qualifiers] type name [= init] (, name [= init])* ;` and returns the index of its `;`, or `index` when it is not a declaration. */
 	private parseDeclaration(index: number, fn: FunctionInfo | null, scopeEnd: number): number {
 		const typeIndex = this.skipQualifiers(index);
-		const qualifier = this.tokens.slice(index, typeIndex).findLast(({ text }) => STORAGE_QUALIFIERS.has(text))?.text ?? null;
 		const type = this.tokens[typeIndex];
 		const firstName = this.typeEnd(typeIndex);
 		if (type?.kind !== 'ident' || !this.isType(type.text) || this.tokens[firstName]?.kind !== 'ident' || this.text(firstName + 1) === '(') return index;
+		return this.parseDeclarators(index, typeIndex, firstName, type.text, fn, scopeEnd);
+	}
+
+	/** Parses `name [= init] (, name [= init])* ;` from `firstName`, returns the index of the `;`, or `statementStart` when there is none. */
+	private parseDeclarators(statementStart: number, typeIndex: number, firstName: number, type: string, fn: FunctionInfo | null, scopeEnd: number): number {
+		const qualifier = this.tokens.slice(statementStart, typeIndex).findLast(({ text }) => STORAGE_QUALIFIERS.has(text))?.text ?? null;
+		/** The `[` of `float[3] a`. */
+		const typeArray = this.text(firstName - 1) === ']' ? typeIndex + 1 : -1;
 		const group: Declaration[] = [];
 		let j = firstName;
 		while (true) {
-			if (this.tokens[j]?.kind !== 'ident') return index;
+			if (this.tokens[j]?.kind !== 'ident') return statementStart;
 			const declaratorStart = j;
 			let k = j + 1;
 			const isArray = this.text(k) === '[' && this.match[k] > k;
-			const arrayOpen = isArray ? k : firstName > typeIndex + 1 ? typeIndex + 1 : -1;
+			const arrayOpen = isArray ? k : typeArray;
 			if (isArray) k = this.match[k] + 1;
 			let initStart = -1;
 			let initEnd = -1;
@@ -592,18 +623,18 @@ export class GlslUnit {
 					scopeEnd,
 					siblings: group,
 					statementEnd: -1,
-					statementStart: index,
-					type: type.text,
+					statementStart,
+					type,
 				});
 			}
 			if (this.text(k) === ',') {
 				j = k + 1;
 				continue;
 			}
-			if (this.text(k) !== ';') return index;
+			if (this.text(k) !== ';') return statementStart;
 			for (const declaration of group) declaration.statementEnd = k;
 			this.declarations.push(...group);
-			this.declarationStarts.add(index);
+			this.declarationStarts.add(statementStart);
 			return k;
 		}
 	}

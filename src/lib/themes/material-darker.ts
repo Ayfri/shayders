@@ -38,6 +38,15 @@ export function registerMaterialDarkerTheme(monaco: typeof Monaco) {
 			'editorSuggestWidget.background':      '#292929',
 			'editorSuggestWidget.border':          '#424242',
 			'editorSuggestWidget.selectedBackground': '#353535',
+			// Usages window
+			'peekView.border':                     '#424242',
+			'peekViewEditor.background':           '#1A1A1A',
+			'peekViewEditor.matchHighlightBackground': '#FFCC0040',
+			'peekViewEditorGutter.background':     '#1A1A1A',
+			'peekViewResult.background':           '#292929',
+			'peekViewResult.matchHighlightBackground': '#FFCC0040',
+			'peekViewResult.selectionBackground':  '#353535',
+			'peekViewTitle.background':            '#292929',
 			// Minimap
 			'minimap.background':                  '#1A1A1A',
 		},

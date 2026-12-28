@@ -1,5 +1,5 @@
 import type * as Monaco from 'monaco-editor/editor';
-import type { ColorPreviewListener } from '#lib/glsl/color-provider.js';
+import { renameEdits } from '#lib/glsl/workspace.js';
 import { BUILTIN_FUNCTIONS } from '#lib/wgsl/builtins.js';
 import { builtinDoc, parameterList, parametersOf } from '#lib/wgsl/describe.js';
 import { RESERVED_WORDS } from '#lib/wgsl/glsl-habits.js';
@@ -7,7 +7,7 @@ import type { CallExpr, Range } from '#lib/wgsl/syntax.js';
 import { constructorsOf, type Parameter, type ResolvedCall, resolveOverload, SWIZZLE_SETS, typeText, vectorSize, type WgslType } from '#lib/wgsl/types.js';
 import { builtinOverloads, type WgslUnit } from '#lib/wgsl/unit.js';
 import { KEYWORD_DOCS } from '#lib/wgsl/vocabulary.js';
-import { declarationAt, enclosingBracket, findReferences, identifierAt, modelUnit, type Reference, tokenRange, WGSL_LANGUAGE_ID } from '#lib/wgsl/workspace.js';
+import { declarationAt, enclosingBracket, findReferences, identifierAt, modelUnit, tokenRange, WGSL_LANGUAGE_ID } from '#lib/wgsl/workspace.js';
 
 /** `sin(x: …)` or `min(a: …)` would only add noise. */
 const VAGUE_NAMES = new Set(['a', 'b', 'c', 'e', 'p', 's', 't', 'v', 'x', 'y', 'z']);
@@ -32,14 +32,7 @@ function registerReferences(monaco: typeof Monaco): Monaco.IDisposable {
 	});
 }
 
-function replaceReferences(model: Monaco.editor.ITextModel, references: Reference[], name: string): string {
-	return references
-		.map(({ range }) => ({ end: model.getOffsetAt(range.getEndPosition()), start: model.getOffsetAt(range.getStartPosition()) }))
-		.sort((a, b) => b.start - a.start)
-		.reduce((code, { end, start }) => code.slice(0, start) + name + code.slice(end), model.getValue());
-}
-
-function registerRename(monaco: typeof Monaco, onBufferEdit?: ColorPreviewListener): Monaco.IDisposable {
+function registerRename(monaco: typeof Monaco): Monaco.IDisposable {
 	return monaco.languages.registerRenameProvider(WGSL_LANGUAGE_ID, {
 		provideRenameEdits(model, position, newName) {
 			const unit = modelUnit(monaco, model);
@@ -47,14 +40,7 @@ function registerRename(monaco: typeof Monaco, onBufferEdit?: ColorPreviewListen
 			const reject = (rejectReason: string) => ({ edits: [], rejectReason });
 			if (!found) return reject('Only names declared in the shader can be renamed.');
 			if (!/^(?!__)(?!_$)[\p{XID_Start}_]\p{XID_Continue}*$/u.test(newName) || KEYWORD_DOCS[newName] || RESERVED_WORDS.has(newName)) return reject(`'${newName}' can't be a name in WGSL.`);
-
-			const byModel = Map.groupBy(findReferences(monaco, found), (reference) => reference.model);
-			const others = [...byModel].filter(([other]) => other !== model);
-			if (others.length > 0 && !onBufferEdit) return reject('This name is used in several buffers.');
-			for (const [other, references] of others) onBufferEdit!(other, replaceReferences(other, references, newName));
-			return {
-				edits: (byModel.get(model) ?? []).map(({ range }) => ({ resource: model.uri, textEdit: { range, text: newName }, versionId: model.getVersionId() })),
-			};
+			return renameEdits(findReferences(monaco, found), newName);
 		},
 		resolveRenameLocation(model, position) {
 			const unit = modelUnit(monaco, model);
@@ -189,6 +175,6 @@ function registerInlayHints(monaco: typeof Monaco): Monaco.IDisposable {
 	});
 }
 
-export function registerNavigation(monaco: typeof Monaco, onBufferEdit?: ColorPreviewListener): Monaco.IDisposable[] {
-	return [registerDefinition(monaco), registerInlayHints(monaco), registerReferences(monaco), registerRename(monaco, onBufferEdit), registerSignatureHelp(monaco)];
+export function registerNavigation(monaco: typeof Monaco): Monaco.IDisposable[] {
+	return [registerDefinition(monaco), registerInlayHints(monaco), registerReferences(monaco), registerRename(monaco), registerSignatureHelp(monaco)];
 }

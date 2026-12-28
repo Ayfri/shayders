@@ -1,4 +1,5 @@
 import type * as Monaco from 'monaco-editor/editor';
+import type { Reference } from '#lib/glsl/workspace.js';
 import type { MemberExpr, Range } from '#lib/wgsl/syntax.js';
 import { type Found, WgslUnit } from '#lib/wgsl/unit.js';
 
@@ -75,11 +76,6 @@ export function declarationAt(monaco: typeof Monaco, model: Model, unit: WgslUni
 	const declaration = declarations.find(({ nameIndex }) => nameIndex === index);
 	const found = name ? unit.resolve(name) : member ? fieldOf(unit, member) : declaration ? { declaration, unit } : null;
 	return found && locate(monaco, model, found);
-}
-
-export interface Reference {
-	model: Model;
-	range: Monaco.Range;
 }
 
 /** Every place a declaration is named, its own included. Common's are searched in every buffer. */
