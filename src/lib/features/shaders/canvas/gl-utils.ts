@@ -1,5 +1,6 @@
 import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
+import { dateUniform } from '#features/shaders/model/shader-inputs.js';
 import type { ChannelTextureManager } from './channel-textures.js';
 
 export interface ProgramLocs {
@@ -12,6 +13,7 @@ export interface ProgramLocs {
 	uFrameCount: WebGLUniformLocation | null;
 	uFrameRate: WebGLUniformLocation | null;
 	uMouse: WebGLUniformLocation | null;
+	uMouseDrag: WebGLUniformLocation | null;
 	uResolution: WebGLUniformLocation | null;
 	uTime: WebGLUniformLocation | null;
 }
@@ -31,6 +33,7 @@ interface StandardUniformValues {
 	frameCount: number;
 	height: number;
 	isMouseDown: boolean;
+	mouseDrag: [number, number, number, number];
 	mouseX: number;
 	mouseY: number;
 	now?: Date;
@@ -87,6 +90,7 @@ export function buildLocs(gl: WebGLRenderingContext, program: WebGLProgram): Pro
 		uFrameCount: gl.getUniformLocation(program, 'uFrameCount'),
 		uFrameRate: gl.getUniformLocation(program, 'uFrameRate'),
 		uMouse: gl.getUniformLocation(program, 'uMouse'),
+		uMouseDrag: gl.getUniformLocation(program, 'uMouseDrag'),
 		uResolution: gl.getUniformLocation(program, 'uResolution'),
 		uTime: gl.getUniformLocation(program, 'uTime'),
 	};
@@ -199,15 +203,13 @@ export function applyStandardUniforms(
 	if (locs.uTime) gl.uniform1f(locs.uTime, values.elapsed);
 	if (locs.uResolution) gl.uniform2f(locs.uResolution, values.width, values.height);
 	if (locs.uMouse) gl.uniform3f(locs.uMouse, values.mouseX, values.mouseY, values.isMouseDown ? 1 : 0);
+	if (locs.uMouseDrag) gl.uniform4f(locs.uMouseDrag, ...values.mouseDrag);
 	if (locs.uFrameCount) gl.uniform1i(locs.uFrameCount, values.frameCount);
 	if (locs.uAspect) gl.uniform1f(locs.uAspect, values.width / values.height);
 	if (locs.uFrameRate && values.fps !== undefined) gl.uniform1f(locs.uFrameRate, values.fps);
 	if (locs.uDeltaTime && values.deltaTime !== undefined) gl.uniform1f(locs.uDeltaTime, values.deltaTime);
 
-	if (locs.uDate && values.now) {
-		const secondsOfDay = values.now.getHours() * 3600 + values.now.getMinutes() * 60 + values.now.getSeconds();
-		gl.uniform4f(locs.uDate, values.now.getFullYear(), values.now.getMonth() + 1, values.now.getDate(), secondsOfDay);
-	}
+	if (locs.uDate && values.now) gl.uniform4f(locs.uDate, ...dateUniform(values.now));
 }
 
 interface CopyProgram {

@@ -54,7 +54,7 @@
 			featureList: [
 				'Shader editor with a live preview, in GLSL on WebGL 1 and 2 or in WGSL on WebGPU',
 				'Multipass rendering with up to 8 offscreen buffers',
-				'Image, video and webcam texture channels',
+				'Image, video, webcam and keyboard texture channels',
 				'Autocompletion, hover docs and inline errors for GLSL and WGSL',
 				'Public shader gallery and creator profiles',
 			],

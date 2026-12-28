@@ -105,7 +105,7 @@ export const SHADERTOY_INPUTS: Readonly<Partial<Record<string, string>>> = {
 	iFrame: 'uFrameCount',
 	iFrameRate: 'uFrameRate',
 	iGlobalTime: 'uTime',
-	iMouse: 'uMouse',
+	iMouse: 'uMouseDrag',
 	iResolution: 'uResolution',
 	iTime: 'uTime',
 	iTimeDelta: 'uDeltaTime',

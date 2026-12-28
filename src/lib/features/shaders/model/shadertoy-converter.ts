@@ -2,7 +2,7 @@ import { UNIFORM_DOCS } from '#lib/glsl/builtins.js';
 import { GlslUnit, stripComments } from '#lib/glsl/unit.js';
 import { ES3_VERSION } from '#lib/glsl/version.js';
 
-/** What Shadertoy gives a shader, written with the uniforms Shayders feeds. Its frames start at 0, its months too, and `iMouse.zw` is only set while a button is held. */
+/** What Shadertoy gives a shader, written with the uniforms Shayders feeds. Its frames start at 0, its months too. */
 const SHADERTOY_INPUTS: Readonly<Record<string, string>> = {
 	/** Shaders compare it with 0 to lower their quality on slow devices. `[hide]` keeps it out of the sliders. */
 	HW_PERFORMANCE: '1 // [hide]',
@@ -17,7 +17,7 @@ const SHADERTOY_INPUTS: Readonly<Record<string, string>> = {
 	iFrameRate: 'uFrameRate',
 	/** Old name of `iTime`, found in shaders of the WebGL 1 days like the functions below. */
 	iGlobalTime: 'uTime',
-	iMouse: 'vec4(uMouse.xy, uMouse.z > 0.5 ? uMouse.xy : vec2(0.0))',
+	iMouse: 'uMouseDrag',
 	iResolution: 'vec3(uResolution, 1.0)',
 	iSampleRate: '44100.0 // [hide]',
 	iTime: 'uTime',

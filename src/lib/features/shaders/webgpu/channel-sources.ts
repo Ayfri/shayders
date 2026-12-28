@@ -1,18 +1,21 @@
 import type { ChannelEntry } from '#features/shaders/model/shader-content.js';
+import { KEYBOARD_HEIGHT, KEYBOARD_WIDTH, type KeyboardState } from '#features/shaders/model/shader-inputs.js';
 import type { Blitter } from './blitter.js';
 
 interface ChannelSource {
 	key: string;
-	lastVideoTime: number;
 	/** Still waiting for its first picture. */
 	loading: boolean;
 	stream: MediaStream | null;
 	texture: GPUTexture | null;
+	/** Video time or keyboard version of the last upload. */
+	uploaded: number;
 	video: HTMLVideoElement | null;
 }
 
 interface ChannelSourcesOptions {
 	getChannels: () => ChannelEntry[];
+	keyboard: KeyboardState;
 	/** A texture was created, replaced or dropped. */
 	onChange: () => void;
 	/** The browser refused the webcam or found none. */
@@ -21,9 +24,11 @@ interface ChannelSourcesOptions {
 
 /** Filter and wrap live in the sampler, so changing them never reloads the source. */
 export function createChannelSampler(device: GPUDevice, channel: ChannelEntry | undefined): GPUSampler {
-	const addressMode = channel?.wrap === 'repeat' ? 'repeat' : 'clamp-to-edge';
-	const filter = channel?.filter === 'nearest' ? 'nearest' : 'linear';
-	const mipmaps = channel?.filter === 'linear-mipmap';
+	/** A keyboard is read texel by texel, settings left over from another source don't apply to it. */
+	const settings: Pick<ChannelEntry, 'filter' | 'wrap'> | undefined = channel?.type === 'keyboard' ? { filter: 'nearest' } : channel;
+	const addressMode = settings?.wrap === 'repeat' ? 'repeat' : 'clamp-to-edge';
+	const filter = settings?.filter === 'nearest' ? 'nearest' : 'linear';
+	const mipmaps = settings?.filter === 'linear-mipmap';
 	return device.createSampler({
 		addressModeU: addressMode,
 		addressModeV: addressMode,
@@ -34,7 +39,7 @@ export function createChannelSampler(device: GPUDevice, channel: ChannelEntry | 
 	});
 }
 
-/** Loads the image, video and webcam channels into textures, the top row of the picture is at `uv.y = 0`. */
+/** Loads the image, video, webcam and keyboard channels into textures, the top row of the picture is at `uv.y = 0`. */
 export class ChannelSources {
 	private readonly sources = new Map<number, ChannelSource>();
 
@@ -66,13 +71,19 @@ export class ChannelSources {
 		return this.sources.get(id)?.texture ?? null;
 	}
 
-	/** @returns true when a video or the webcam had a new frame. */
-	public uploadVideoFrames(): boolean {
+	/** @returns true when a video, the webcam or the keyboard had a new frame. */
+	public uploadLiveFrames(): boolean {
 		let uploaded = false;
 		for (const channel of this.options.getChannels()) {
 			const source = this.sources.get(channel.id);
-			if (!source?.video || source.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || source.video.currentTime === source.lastVideoTime) continue;
-			source.lastVideoTime = source.video.currentTime;
+			if (source?.key === 'keyboard') {
+				if (source.uploaded === this.options.keyboard.version) continue;
+				this.uploadKeyboard(source, source.texture!);
+				uploaded = true;
+				continue;
+			}
+			if (!source?.video || source.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || source.video.currentTime === source.uploaded) continue;
+			source.uploaded = source.video.currentTime;
 			this.upload(source, source.video, source.video.videoWidth, source.video.videoHeight, channel.vflip);
 			uploaded = true;
 		}
@@ -80,8 +91,16 @@ export class ChannelSources {
 	}
 
 	private load(channel: ChannelEntry, key: string): void {
-		const source: ChannelSource = { key, lastVideoTime: -1, loading: true, stream: null, texture: null, video: null };
+		const source: ChannelSource = { key, loading: true, stream: null, texture: null, uploaded: -1, video: null };
 		this.sources.set(channel.id, source);
+
+		if (channel.type === 'keyboard') {
+			source.loading = false;
+			source.texture = this.device.createTexture({ format: 'rgba8unorm', label: key, size: [KEYBOARD_WIDTH, KEYBOARD_HEIGHT], usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING });
+			this.uploadKeyboard(source, source.texture);
+			this.options.onChange();
+			return;
+		}
 
 		if (channel.type === 'image') {
 			const image = new Image();
@@ -133,8 +152,15 @@ export class ChannelSources {
 
 	/** Identity of what is loaded, empty when the channel has nothing of its own. */
 	private sourceKey({ type, url, vflip }: ChannelEntry): string {
+		if (type === 'keyboard') return 'keyboard';
 		if (type === 'webcam') return `webcam|${vflip}`;
 		return (type === 'image' || type === 'video') && url ? `${type}|${url}|${vflip}` : '';
+	}
+
+	private uploadKeyboard(source: ChannelSource, texture: GPUTexture): void {
+		const { pixels, version } = this.options.keyboard;
+		this.device.queue.writeTexture({ texture }, pixels, { bytesPerRow: KEYBOARD_WIDTH * 4 }, [KEYBOARD_WIDTH, KEYBOARD_HEIGHT]);
+		source.uploaded = version;
 	}
 
 	private upload(source: ChannelSource, element: HTMLImageElement | HTMLVideoElement, width: number, height: number, flipY = false): void {

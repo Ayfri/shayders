@@ -210,7 +210,7 @@ export class ShaderPreviewRenderer {
 		const deltaTime = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : 0;
 		this.lastFrameTime = now;
 		if (deltaTime > 0) this.fps = this.fps * 0.9 + (1 / deltaTime) * 0.1;
-		if (this.hovered || this.capture) this.channelTextures.uploadVideoFrames();
+		if (this.hovered || this.capture) this.channelTextures.uploadLiveFrames();
 
 		renderPasses(this.gl, this.bufferStates, this.userOrder, this.channelTextures, this.quadBuffer, {
 			deltaTime,
@@ -219,6 +219,7 @@ export class ShaderPreviewRenderer {
 			frameCount: this.frameCount + 1,
 			height: this.canvas.height,
 			isMouseDown: this.hovered,
+			mouseDrag: [0, 0, 0, 0],
 			mouseX: this.hovered ? this.mouseX : -1,
 			mouseY: this.hovered ? this.mouseY : -1,
 			now: new Date(),

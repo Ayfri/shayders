@@ -23,17 +23,19 @@ Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 ### 🎯 Built-in Uniforms
 Access these uniforms in your shaders:
 - `uAspect` (float) - Canvas aspect ratio
-- `uDate` (vec4) - Current date (year, month, day, timeOfDay)
+- `uDate` (vec4) - Current date (year, month, day, seconds since midnight with milliseconds)
 - `uDeltaTime` (float) - Time since last frame
 - `uFrameCount` (int) - Total frames rendered
 - `uFrameRate` (float) - Current FPS
 - `uMouse` (vec3) - Mouse position (x, y) and button state
+- `uMouseDrag` (vec4) - Shadertoy's `iMouse`: position while dragging and where the last press happened
 - `uResolution` (vec2) - Canvas resolution
 - `uTime` (float) - Current time in seconds
 - `uBufferA` to `uBufferH` (sampler2D) - Output of each offscreen buffer
 
 ### 🖼️ Texture Channels
-- **4 texture channels** (`uChannel0` to `uChannel3`) for images, videos, webcam or another buffer
+- **4 texture channels** (`uChannel0` to `uChannel3`) for images, videos, webcam, keyboard or another buffer
+- **Keyboard** - Shadertoy's 256x3 texture, column = `keyCode`, rows: held, just pressed, toggled. Click the canvas to type into it
 - Uploads to Cloudflare R2 for authenticated users, with worker-based image optimization and client-side validation
 - Support for PNG, JPG, GIF, WebP, AVIF, MP4, and WebM files
 - Automatic texture binding and sampling

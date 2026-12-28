@@ -1,5 +1,6 @@
 <script lang="ts" module>
-	import { Image, ImageOff, Layers, type LucideIcon, Upload, Video, Webcam, X } from '@lucide/svelte';
+	import { Image, ImageOff, Keyboard, Layers, type LucideIcon, Upload, Video, Webcam, X } from '@lucide/svelte';
+	import type { GraphicsApi } from '#features/shaders/model/graphics-api.js';
 	import type { ChannelEntry, ChannelFilter, ChannelWrap, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
 	const CHANNEL_FILTER_OPTIONS = [
@@ -17,14 +18,23 @@
 	const TYPE_BADGES: Record<NonNullable<ChannelEntry['type']>, { icon: LucideIcon; live: boolean }> = {
 		buffer: { icon: Layers, live: true },
 		image: { icon: Image, live: false },
+		keyboard: { icon: Keyboard, live: true },
 		video: { icon: Video, live: false },
 		webcam: { icon: Webcam, live: true },
+	};
+
+	/** How a shader reads the left arrow, key code 37. WebGL 1 has no `texelFetch`. */
+	const KEY_READS: Readonly<Record<GraphicsApi, (channel: string) => string>> = {
+		webgl: (channel) => `texture2D(${channel}, vec2(37.5 / 256.0, 0.5 / 3.0)).x`,
+		webgl2: (channel) => `texelFetch(${channel}, ivec2(37, 0), 0).x`,
+		webgpu: (channel) => `textureLoad(${channel}, vec2i(37, 0), 0).x`,
 	};
 </script>
 
 <script lang="ts">
 	interface Props {
 		accept: string;
+		api: GraphicsApi;
 		assignableBuffers?: ShaderBuffer[];
 		channel: ChannelEntry | null;
 		id: number;
@@ -33,6 +43,7 @@
 		onFileChange: (event: Event) => void;
 		onStartWebcam: () => void;
 		onUpdateChannel: (channel: ChannelEntry) => void;
+		onUseKeyboard: () => void;
 		thumbnails?: Record<string, string>;
 		uploadError?: string;
 		uploadStatus?: string;
@@ -41,6 +52,7 @@
 
 	let {
 		accept,
+		api,
 		assignableBuffers = [],
 		channel,
 		id,
@@ -49,6 +61,7 @@
 		onFileChange,
 		onStartWebcam,
 		onUpdateChannel,
+		onUseKeyboard,
 		thumbnails = {},
 		uploadError = '',
 		uploadStatus = '',
@@ -127,6 +140,11 @@
 				muted
 				playsinline
 			></video>
+		{:else if channel?.type === 'keyboard'}
+			<div class="flex h-full flex-col items-center justify-center gap-1 text-accent/60">
+				<Keyboard size={13} />
+				<span class="text-xs leading-none">Keyboard</span>
+			</div>
 		{:else if channel?.type === 'buffer' && channel.bufferId && thumbnails[channel.bufferId]}
 			<img src={thumbnails[channel.bufferId]} alt={channel.name ?? ''} class="h-full w-full object-cover" />
 		{:else if channel?.type === 'buffer'}
@@ -155,16 +173,26 @@
 			<button type="button" onclick={onStartWebcam} class="shrink-0 p-1 text-accent transition-colors pointer-coarse:p-2" title="Restart webcam" aria-label="Restart webcam">
 				<Webcam size={14} />
 			</button>
+		{:else if channel?.type === 'keyboard'}
+			<span class="flex-1 truncate text-xs text-accent/70">Keyboard</span>
+			{@render removeButton()}
 		{:else if channel?.name}
 			<span class="flex-1 truncate text-xs text-muted" title={channel.name}>{channel.name}</span>
 			{@render removeButton()}
 		{:else}
 			<span class="text-xs text-subtle">-</span>
-			<button type="button" onclick={onStartWebcam} class="ml-auto shrink-0 p-1 text-subtle transition-colors hover:text-accent pointer-coarse:p-2" title="Use webcam" aria-label="Use webcam">
+			<button type="button" onclick={onUseKeyboard} class="ml-auto shrink-0 p-1 text-subtle transition-colors hover:text-accent pointer-coarse:p-2" title="Use keyboard" aria-label="Use keyboard">
+				<Keyboard size={14} />
+			</button>
+			<button type="button" onclick={onStartWebcam} class="shrink-0 p-1 text-subtle transition-colors hover:text-accent pointer-coarse:p-2" title="Use webcam" aria-label="Use webcam">
 				<Webcam size={14} />
 			</button>
 		{/if}
 	</div>
+
+	{#if channel?.type === 'keyboard'}
+		<p class="px-0.5 text-10 leading-relaxed text-muted">Click the canvas first. Left arrow: <code class="font-mono wrap-anywhere text-foreground">{KEY_READS[api](`uChannel${id}`)}</code></p>
+	{/if}
 
 	{#if uploadError}
 		<p class="px-0.5 text-10 leading-relaxed text-red-400">{uploadError}</p>
@@ -172,7 +200,7 @@
 		<p class="px-0.5 text-10 leading-relaxed text-accent">{uploadStatus}</p>
 	{/if}
 
-	{#if channel?.type && channel.type !== 'buffer'}
+	{#if channel?.type && channel.type !== 'buffer' && channel.type !== 'keyboard'}
 		<div class="space-y-1 px-0.5 py-1">
 			{@render settingSelect('Filter', channel.filter ?? 'linear', CHANNEL_FILTER_OPTIONS, (value) => update({ filter: value as ChannelFilter }))}
 			{@render settingSelect('Wrap', channel.wrap ?? 'clamp', CHANNEL_WRAP_OPTIONS, (value) => update({ wrap: value as ChannelWrap }))}

@@ -386,7 +386,7 @@
 		</div>
 
 		{#if channelsOpen}
-			<ChannelsPanel {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
+			<ChannelsPanel api={bufferApi} {channels} {onAllowWebcam} {onChannelChange} {buffers} {thumbnails} {webcamAllowed} />
 		{/if}
 		<GlslEditor bind:value {buffers} {activeBufferId} {errors} {language} {onBufferEdit} {onPreview} {onRun} onBufferFocus={onTabChange} />
 		<BuiltinsPanel api={bufferApi} {uniforms} values={uniformValues} {commonNames} {presentNames} onToggle={onToggleUniform} bind:open={panelOpen} />

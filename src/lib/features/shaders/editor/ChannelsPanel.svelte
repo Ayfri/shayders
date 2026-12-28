@@ -12,9 +12,11 @@
 	} from '#features/shaders/assets/channel-upload.js';
 	import { formatBytes, SHADER_FILE_ACCEPT } from '#features/shaders/assets/shader-asset-policy.js';
 	import ChannelSlot from '#features/shaders/editor/ChannelSlot.svelte';
+	import type { GraphicsApi } from '#features/shaders/model/graphics-api.js';
 	import { CHANNEL_SLOT_IDS, type ChannelEntry, type ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
 	interface Props {
+		api: GraphicsApi;
 		buffers?: ShaderBuffer[];
 		channels: ChannelEntry[];
 		onAllowWebcam: () => void;
@@ -23,7 +25,7 @@
 		webcamAllowed: boolean;
 	}
 
-	let { buffers = [], channels, onAllowWebcam, onChannelChange, thumbnails = {}, webcamAllowed }: Props = $props();
+	let { api, buffers = [], channels, onAllowWebcam, onChannelChange, thumbnails = {}, webcamAllowed }: Props = $props();
 
 	const EMPTY_BINARY_ASSET_FIELDS = {
 		durationSeconds: null,
@@ -140,13 +142,14 @@
 <div class="grid max-h-1/3 shrink-0 grid-cols-2 gap-2 overflow-y-auto border-b border-border bg-panel p-3">
 	{#if !page.data.sessionUser}
 		<div class="col-span-2 rounded border border-border bg-background/60 px-2 py-1.5 text-10 leading-relaxed text-muted">
-			Images are still optimized in a worker, but uploads stay local until you log in. Buffer and webcam channels still work normally.
+			Images are still optimized in a worker, but uploads stay local until you log in. Buffer, webcam and keyboard channels still work normally.
 		</div>
 	{/if}
 	{#each CHANNEL_SLOT_IDS as id (id)}
 		{const message = $derived(slotMessages[id])}
 		<ChannelSlot
 			accept={SHADER_FILE_ACCEPT}
+			{api}
 			{assignableBuffers}
 			channel={channelMap.get(id) ?? null}
 			webcamStream={webcamStreams[id]}
@@ -159,6 +162,7 @@
 				onAllowWebcam();
 			}}
 			onUpdateChannel={(channel) => onChannelChange?.(channel)}
+			onUseKeyboard={() => replaceChannel(id, { bufferId: null, name: 'Keyboard', type: 'keyboard', url: null })}
 			{thumbnails}
 			uploadError={message?.error ? message.text : ''}
 			uploadStatus={message && !message.error ? message.text : ''}

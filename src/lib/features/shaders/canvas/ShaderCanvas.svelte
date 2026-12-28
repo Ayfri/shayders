@@ -59,6 +59,8 @@
 
 	const recorder = new CanvasRecorder();
 	const shaderState = getShaderState();
+	/** The canvas only takes the focus and the keys when a channel reads them. */
+	const usesKeyboard = $derived(channels.some(({ type }) => type === 'keyboard'));
 
 	const Runtime = untrack(() => language) === 'wgsl' ? WebGpuCanvasRuntime : ShaderCanvasRuntime;
 	const runtime = new Runtime({
@@ -91,8 +93,18 @@
 		else if (canvas) recorder.start(canvas, (blob, extension) => downloadBlob(blob, captureFileName(shaderState.name, extension)));
 	}
 
+	/** Shadertoy shaders name keys by the deprecated `keyCode`, its texture has one column for each. */
+	function handleCanvasKeydown(event: KeyboardEvent): void {
+		if (!usesKeyboard || event.key === 'Tab' || event.key === 'Escape') return;
+		/** Shortcuts stay the browser's, Ctrl or Alt pressed alone are keys a shader can read. */
+		if (event.metaKey || (event.ctrlKey && event.key !== 'Control') || (event.altKey && event.key !== 'Alt')) return;
+		/** 32 to 40 are space, page up and down, end, home and the arrows, which would scroll the page. */
+		if (event.keyCode >= 32 && event.keyCode <= 40) event.preventDefault();
+		runtime.keyboard.keyDown(event.keyCode, event.repeat);
+	}
+
 	function handleDocumentKeydown(event: KeyboardEvent): void {
-		if (!canFullscreen || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (!canFullscreen || event.ctrlKey || event.metaKey || event.altKey || (usesKeyboard && event.target === canvas)) return;
 		if (event.key.toLowerCase() !== FULLSCREEN_TOGGLE_KEY || isEditingField(document.activeElement)) return;
 		event.preventDefault();
 		void toggleFullscreen();
@@ -166,9 +178,14 @@
 		{#key contextKey}
 			<canvas
 				{@attach attachRuntime}
-				class="block h-full w-full touch-none"
+				class={['block h-full w-full touch-none', usesKeyboard && 'focus:outline-2 focus:-outline-offset-2 focus:outline-accent']}
 				height={600}
 				width={800}
+				tabindex={usesKeyboard ? 0 : undefined}
+				aria-label={usesKeyboard ? 'Shader preview, reads the keyboard while focused' : undefined}
+				onblur={() => runtime.keyboard.releaseAll()}
+				onkeydown={handleCanvasKeydown}
+				onkeyup={(event) => runtime.keyboard.keyUp(event.keyCode)}
 				onpointerdown={(event) => {
 					handlePointerMove(event);
 					runtime.setMouseDown(true);

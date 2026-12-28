@@ -1,6 +1,7 @@
 import type { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
+import { dateUniform, KeyboardState, MouseDrag } from '#features/shaders/model/shader-inputs.js';
 import { BUFFER_SAMPLER_NAME, channelSamplerName, UNIFORM_INPUTS } from '#lib/wgsl/inputs.js';
 import { Blitter, FULLSCREEN_VERTEX } from './blitter.js';
 import { ChannelSources, createChannelSampler } from './channel-sources.js';
@@ -64,12 +65,14 @@ interface Gpu {
  * `@compute` one, and every pass reads what the buffers held at the end of the previous frame, its own buffer included.
  */
 export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof ShaderCanvasRuntime> {
+	public readonly keyboard = new KeyboardState();
 	private animationId = 0;
 	/** One per ping-pong side, dropped whenever a texture is replaced. */
 	private bindGroups: (GPUBindGroup | undefined)[] = [];
 	private canvas: HTMLCanvasElement | null = null;
 	/** Something other than time changed the picture since the last draw. */
 	private dirty = true;
+	private readonly drag = new MouseDrag();
 	private fps = 0;
 	private readonly frameCaptures: (() => void)[] = [];
 	private frameCount = 0;
@@ -171,11 +174,14 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		this.dirty = true;
 		this.mouseX = position.x;
 		this.mouseY = 1 - position.y;
+		this.drag.move(this.mouseX, this.mouseY);
 	}
 
 	public setMouseDown(value: boolean): void {
 		this.dirty = true;
 		this.isMouseDown = value;
+		if (value) this.drag.press(this.mouseX, this.mouseY);
+		else this.drag.release();
 	}
 
 	public syncCanvasSize(): void {
@@ -342,15 +348,14 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		this.frameCount += 1;
 		if (deltaTime > 0) this.fps = this.fps * 0.9 + (1 / deltaTime) * 0.1;
 
-		const date = new Date();
-		const secondsOfDay = date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds();
 		const values: Record<keyof typeof UNIFORM_INPUTS, number[]> = {
 			uAspect: [width / height],
-			uDate: [date.getFullYear(), date.getMonth() + 1, date.getDate(), secondsOfDay],
+			uDate: dateUniform(new Date()),
 			uDeltaTime: [deltaTime],
 			uFrameCount: [this.frameCount],
 			uFrameRate: [this.fps],
 			uMouse: [this.mouseX * width, this.mouseY * height, this.isMouseDown ? 1 : 0],
+			uMouseDrag: this.drag.uniform(width, height),
 			uResolution: [width, height],
 			uTime: [elapsed],
 		};
@@ -363,15 +368,16 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 				uFrameCount: this.frameCount.toString(),
 				uFrameRate: `${this.fps.toFixed(1)} fps`,
 				uMouse: values.uMouse.map((part) => part.toFixed(0)).join(', '),
+				uMouseDrag: values.uMouseDrag.map((part) => part.toFixed(0)).join(', '),
 				uResolution: `${width} × ${height}`,
 				uTime: `${elapsed.toFixed(2)}s`,
 			});
 		}
 
 		const order = listUserBuffers(this.options.getBuffers()).map(({ id }) => id);
-		const newVideoFrame = gpu.channels.uploadVideoFrames();
+		const newChannelFrame = gpu.channels.uploadLiveFrames();
 		const isAnimated = order.length > 0 || this.options.isRecording() || this.passes.get('image')?.animated;
-		if (this.dirty || newVideoFrame || this.frameCaptures.length > 0 || isAnimated) {
+		if (this.dirty || newChannelFrame || this.frameCaptures.length > 0 || isAnimated) {
 			this.dirty = false;
 			const bytes = new ArrayBuffer(UNIFORM_NAMES.length * UNIFORM_STRIDE);
 			UNIFORM_NAMES.forEach((name, index) => {
@@ -380,6 +386,8 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			});
 			gpu.device.queue.writeBuffer(gpu.uniforms, 0, bytes);
 			this.draw(gpu, order);
+			this.keyboard.endFrame();
+			if (this.drag.endFrame()) this.dirty = true;
 		}
 		for (const capture of this.frameCaptures.splice(0)) capture();
 
@@ -478,6 +486,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			blitter,
 			channels: new ChannelSources(device, blitter, {
 				getChannels: () => this.options.getChannels(),
+				keyboard: this.keyboard,
 				onChange: () => {
 					this.bindGroups = [];
 					this.dirty = true;

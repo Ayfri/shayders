@@ -10,7 +10,7 @@
 
 	const FEATURES: Feature[] = [
 		{
-			description: 'Four slots for images, videos, your webcam or another buffer, each with its own filter, wrap and flip settings.',
+			description: 'Four slots for images, videos, your webcam, your keyboard or another buffer, with filter, wrap and flip settings.',
 			icon: TvMinimal,
 			title: 'Texture channels',
 		},

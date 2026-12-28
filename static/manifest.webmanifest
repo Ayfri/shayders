@@ -2,7 +2,7 @@
 	"id": "/",
 	"name": "Shayders",
 	"short_name": "Shayders",
-	"description": "Online GLSL and WGSL shader editor with a live WebGL or WebGPU preview, multipass buffers and image, video or webcam channels.",
+	"description": "Online GLSL and WGSL shader editor with a live WebGL or WebGPU preview, multipass buffers and image, video, webcam or keyboard channels.",
 	"lang": "en",
 	"start_url": "/",
 	"scope": "/",

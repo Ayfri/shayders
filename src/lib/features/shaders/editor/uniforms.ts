@@ -22,6 +22,7 @@ export const UNIFORM_CATALOG_BASE = [
 	{ name: 'uFrameCount', type: 'int' },
 	{ name: 'uFrameRate', type: 'float' },
 	{ name: 'uMouse', type: 'vec3' },
+	{ name: 'uMouseDrag', type: 'vec4' },
 	{ name: 'uResolution', type: 'vec2' },
 	{ name: 'uTime', type: 'float' },
 ] as const satisfies readonly UniformDescriptor[];

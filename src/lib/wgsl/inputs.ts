@@ -8,11 +8,12 @@ export interface WgslInput {
 /** Values every WGSL shader can read without declaring them, the WebGPU runtime binds them in this order. */
 export const UNIFORM_INPUTS = {
 	uAspect: { description: 'Width of the canvas divided by its height.', type: 'f32' },
-	uDate: { description: 'Year, month (1 to 12), day and seconds since midnight.', type: 'vec4f' },
+	uDate: { description: 'Year, month (1 to 12), day and seconds since midnight with milliseconds.', type: 'vec4f' },
 	uDeltaTime: { description: 'Seconds since the previous frame.', type: 'f32' },
 	uFrameCount: { description: 'Number of the current frame. The first one is 1, the moment to fill a buffer that reads itself.', type: 'i32' },
 	uFrameRate: { description: 'Average frames per second.', type: 'f32' },
 	uMouse: { description: 'Pointer position in pixels from the top-left corner like `@builtin(position)`, `z` is 1 while pressed.', type: 'vec3f' },
+	uMouseDrag: { description: 'Shadertoy\'s `iMouse`, in pixels from the top-left corner. `xy` follows the pointer while a button is held and stays after. `abs(zw)` is where the last press happened, `z` is positive while held, `w` only on the first frame. All 0 before the first press.', type: 'vec4f' },
 	uResolution: { description: 'Size of the canvas in pixels.', type: 'vec2f' },
 	uTime: { description: 'Seconds since the shader started.', type: 'f32' },
 } as const satisfies Record<string, WgslInput>;
@@ -30,7 +31,7 @@ const TEXTURE_INPUTS: Record<string, WgslInput> = {
 		type: 'texture_2d<f32>',
 	}])),
 	...Object.fromEntries(CHANNEL_UNIFORM_NAMES.map((name, index) => [name, {
-		description: `Image, video, webcam or buffer of channel ${index}, black when empty.\n\n\`textureSample(${name}, ${channelSamplerName(name)}, uv)\`.`,
+		description: `Image, video, webcam, keyboard or buffer of channel ${index}, black when empty.\n\n\`textureSample(${name}, ${channelSamplerName(name)}, uv)\`.`,
 		type: 'texture_2d<f32>',
 	}])),
 	[BUFFER_SAMPLER_NAME]: { description: 'Smooth sampler that stops at the edges, made for reading buffers.', type: 'sampler' },

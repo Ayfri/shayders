@@ -1,5 +1,6 @@
 import { BUFFER_UNIFORM_NAMES, THUMB_MAX_SIZE } from '#features/shaders/model/shader-domain.js';
 import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
+import { KeyboardState, MouseDrag } from '#features/shaders/model/shader-inputs.js';
 import { ChannelTextureManager } from './channel-textures.js';
 import {
 	attachPingPong,
@@ -75,6 +76,8 @@ interface Pass extends InternalBufState {
 }
 
 export class ShaderCanvasRuntime {
+	/** The canvas feeds it, keyboard channels read it. */
+	public readonly keyboard = new KeyboardState();
 	private animationId = 0;
 	private readonly passes = new Map<string, Pass>();
 	private readonly channelTextures: ChannelTextureManager;
@@ -88,6 +91,7 @@ export class ShaderCanvasRuntime {
 	private thumbTexture: WebGLTexture | null = null;
 	/** Something other than time changed the picture since the last draw. */
 	private dirty = true;
+	private readonly drag = new MouseDrag();
 	private fboHeight = 0;
 	private fboWidth = 0;
 	private gl: WebGLRenderingContext | null = null;
@@ -114,7 +118,7 @@ export class ShaderCanvasRuntime {
 		this.channelTextures = new ChannelTextureManager(
 			() => this.options.getChannels(),
 			() => this.gl,
-			{ onTextureLoad: () => (this.dirty = true), onWebcamError: () => this.options.onWebcamError() },
+			{ keyboard: this.keyboard, onTextureLoad: () => (this.dirty = true), onWebcamError: () => this.options.onWebcamError() },
 		);
 	}
 
@@ -266,11 +270,14 @@ export class ShaderCanvasRuntime {
 		this.dirty = true;
 		this.mouseX = position.x;
 		this.mouseY = position.y;
+		this.drag.move(this.mouseX, this.mouseY);
 	}
 
 	public setMouseDown(value: boolean): void {
 		this.dirty = true;
 		this.isMouseDown = value;
+		if (value) this.drag.press(this.mouseX, this.mouseY);
+		else this.drag.release();
 	}
 
 	public syncChannels(): void {
@@ -524,6 +531,7 @@ void main() {
 
 		const mouseX = this.mouseX * width;
 		const mouseY = this.mouseY * height;
+		const mouseDrag = this.drag.uniform(width, height);
 		const now = new Date();
 		const userOrder = listUserBufferIds(this.options.getBuffers());
 		if (currentTime - this.lastUniformReadoutTime >= UNIFORM_READOUT_INTERVAL_MS) {
@@ -535,13 +543,14 @@ void main() {
 				uFrameCount: this.frameCount.toString(),
 				uFrameRate: `${this.fps.toFixed(1)} fps`,
 				uMouse: `${mouseX.toFixed(0)}, ${mouseY.toFixed(0)}, ${this.isMouseDown ? 1 : 0}`,
+				uMouseDrag: mouseDrag.map((part) => part.toFixed(0)).join(', '),
 				uResolution: `${width} × ${height}`,
 				uTime: `${elapsed.toFixed(2)}s`,
 			});
 		}
 
-		const newVideoFrame = this.channelTextures.uploadVideoFrames();
-		if (this.dirty || newVideoFrame || this.frameCaptures.length > 0 || this.isAnimated(userOrder)) {
+		const newChannelFrame = this.channelTextures.uploadLiveFrames();
+		if (this.dirty || newChannelFrame || this.frameCaptures.length > 0 || this.isAnimated(userOrder)) {
 			this.dirty = false;
 			renderPasses(this.gl, this.passes, userOrder, this.channelTextures, this.quadBuffer, {
 				deltaTime,
@@ -550,11 +559,14 @@ void main() {
 				frameCount: this.frameCount,
 				height,
 				isMouseDown: this.isMouseDown,
+				mouseDrag,
 				mouseX,
 				mouseY,
 				now,
 				width,
 			});
+			this.keyboard.endFrame();
+			if (this.drag.endFrame()) this.dirty = true;
 		}
 		for (const capture of this.frameCaptures.splice(0)) capture();
 

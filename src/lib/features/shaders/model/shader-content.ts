@@ -13,7 +13,7 @@ export type BinaryChannelType = 'image' | 'video';
 
 export interface ChannelEntry {
 	id: number;
-	type: BinaryChannelType | 'webcam' | 'buffer' | null;
+	type: BinaryChannelType | 'webcam' | 'keyboard' | 'buffer' | null;
 	url: string | null;
 	name: string | null;
 	bufferId?: string | null;
@@ -59,6 +59,10 @@ export type PersistedShaderChannel =
 			filter?: ChannelFilter;
 			wrap?: ChannelWrap;
 			vflip?: boolean;
+	  }
+	| {
+			id: number;
+			type: 'keyboard';
 	  };
 
 export interface ShaderContentDocument {
@@ -152,6 +156,10 @@ function toStoredChannel(entry: unknown): PersistedShaderChannel | null {
 		};
 	}
 
+	if (entry.type === 'keyboard') {
+		return { id: entry.id, type: 'keyboard' };
+	}
+
 	if (entry.type !== 'texture' && entry.type !== 'video') {
 		return null;
 	}
@@ -221,6 +229,10 @@ export function serializeShaderContent({ buffers, channels, language }: ShaderSo
 				wrap: channel.wrap,
 				vflip: channel.vflip,
 			}];
+		}
+
+		if (channel.type === 'keyboard') {
+			return [{ id: channel.id, type: 'keyboard' }];
 		}
 
 		if (
@@ -302,6 +314,11 @@ export function hydrateShaderContent(content: unknown): ShaderSource {
 			continue;
 		}
 
+		if (entry.type === 'keyboard') {
+			channels[entry.id] = { ...channels[entry.id], type: 'keyboard' };
+			continue;
+		}
+
 		channels[entry.id] = {
 			...channels[entry.id],
 			type: entry.type === 'texture' ? 'image' : 'video',
@@ -326,7 +343,7 @@ export function hydrateShaderContent(content: unknown): ShaderSource {
 
 export function extractStoredAssets(content: unknown): StoredShaderAsset[] {
 	return deserializeShaderContent(content).channels.flatMap((entry) => {
-		if (entry.type === 'buffer' || entry.type === 'webcam') {
+		if (entry.type === 'buffer' || entry.type === 'webcam' || entry.type === 'keyboard') {
 			return [];
 		}
 
