@@ -60,7 +60,8 @@ export const language = {
 			[/\d+[iu]?/, 'number'],
 
 			[/[{}()[\]]/, '@brackets'],
-			[/[=><!~&|+\-*/^%]+/, 'operator'],
+			/** A `/` that opens a comment ends the run. */
+			[/(?:[=><!~&|+\-*^%]|\/(?![/*]))+/, 'operator'],
 			[/[;,.:]/, 'delimiter'],
 		],
 

@@ -60,15 +60,6 @@ export const language = {
 
 	uniforms: Object.keys(UNIFORM_DOCS),
 
-	operators: [
-		'=', '>', '<', '!', '~', '?', ':', '==', '<=', '>=', '!=',
-		'&&', '||', '^^', '++', '--',
-		'+', '-', '*', '/', '&', '|', '^', '%', '<<', '>>',
-		'+=', '-=', '*=', '/=', '&=', '|=', '^=', '%=', '<<=', '>>=',
-	],
-
-	symbols: /[=><!~?:&|+\-*/^%]+/,
-
 	tokenizer: {
 		root: [
 			[/(#\s*define)(\s+)([a-zA-Z_]\w*)/, ['meta.preprocessor', 'white', 'macro']],
@@ -108,7 +99,8 @@ export const language = {
 			{ include: '@whitespace' },
 
 			[/[{}()[\]]/, '@brackets'],
-			[/@symbols/, { cases: { '@operators': 'operator', '@default': '' } }],
+			/** Operators written together, like `=-`, share a color. A `/` that opens a comment ends the run. */
+			[/(?:[=><!~?:&|+\-*^%]|\/(?![/*]))+/, 'operator'],
 
 			[/(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?/, 'number.float'],
 			[/\d+[eE][+-]?\d+[fF]?/, 'number.float'],
