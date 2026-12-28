@@ -54,7 +54,7 @@
 			<dl class="flex flex-col gap-3">
 				{@render entry(example.named, 'Sets the name, the lowest and the highest value, and moves the slider to the top of the list.')}
 				{@render entry(example.range, 'Sets only the range, the variable still gives the name.')}
-				{@render entry(example.integer, 'A number written without a dot moves by whole steps.')}
+				{@render entry(example.integer, 'A number written without a dot or an f suffix moves by whole steps.')}
 				{@render entry(example.color, 'Names a color.')}
 				{@render entry(example.hide, 'Removes the sliders of this line.')}
 			</dl>

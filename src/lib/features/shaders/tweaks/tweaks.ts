@@ -10,7 +10,8 @@ export interface Tweak {
 	label: string;
 	max: number;
 	min: number;
-	spans: { end: number; start: number; suffix: string }[];
+	/** Where each number is written, its suffix left out so a rewrite keeps it. */
+	spans: { end: number; start: number }[];
 	step: number;
 	values: number[];
 }
@@ -27,7 +28,6 @@ interface NumberToken {
 	end: number;
 	integer: boolean;
 	start: number;
-	suffix: string;
 	value: number;
 }
 
@@ -72,11 +72,12 @@ export function findTweaks(buffers: CodeBuffer[]): Tweak[] {
 					annotated: range !== null,
 					bufferId,
 					id: '',
-					integer: numbers[0].integer,
+					/** A color written `vec3(0, 0.5, 1)` still takes any shade. */
+					integer: !color && numbers[0].integer,
 					kind: color ? 'color' : 'number',
 					label: humanize(name),
 					...(color ? { max: 1, min: 0, step: 0.001 } : defaultRange(numbers[0])),
-					spans: numbers.map(({ end, start: from, suffix }) => ({ end, start: from, suffix })),
+					spans: numbers.map(({ end, start: from }) => ({ end, start: from })),
 					values: numbers.map(({ value }) => value),
 				};
 				if (range) {
@@ -106,13 +107,13 @@ export function applyTweaks<Buffer extends CodeBuffer>(buffers: Buffer[], tweaks
 	return buffers.map((buffer) => {
 		const edits = tweaks
 			.filter(({ bufferId, id }) => bufferId === buffer.id && values[id])
-			.flatMap((tweak) => tweak.spans.map((span, index) => ({ ...span, text: formatNumber(clampValue(tweak, values[tweak.id][index]), tweak.integer) })))
+			.flatMap((tweak) => tweak.spans.map((span, index) => ({ ...span, text: formatNumber(tweak, clampValue(tweak, values[tweak.id][index])) })))
 			.sort((left, right) => right.start - left.start);
 		if (edits.length === 0) return buffer;
-		const code = edits.reduce((text, { end, start, suffix, text: number }) => {
+		const code = edits.reduce((text, { end, start, text: number }) => {
 			/** `a -0.5` turned negative would read as `a --0.5`, a decrement. */
 			const space = number.startsWith('-') && /[-+]/.test(text[start - 1] ?? '') ? ' ' : '';
-			return text.slice(0, start) + space + number + suffix + text.slice(end);
+			return text.slice(0, start) + space + number + text.slice(end);
 		}, buffer.code);
 		return { ...buffer, code };
 	});
@@ -120,7 +121,8 @@ export function applyTweaks<Buffer extends CodeBuffer>(buffers: Buffer[], tweaks
 
 /** @example encodeTweaks({ 'image.size': [0.5] }) // 'image.size=0.5' */
 export function encodeTweaks(values: Readonly<Record<string, number[]>>): string {
-	return new URLSearchParams(Object.entries(values).map(([id, numbers]) => [id, numbers.map((value) => Number(value.toFixed(4))).join('_')])).toString();
+	/** Significant digits, a fixed number of decimals zeroes small values. 9 hold any float of a shader and whole numbers up to a billion. */
+	return new URLSearchParams(Object.entries(values).map(([id, numbers]) => [id, numbers.map((value) => Number(value.toPrecision(9))).join('_')])).toString();
 }
 
 /** Keeps the entries that match a tweak of this shader, a link can hold anything. */
@@ -167,9 +169,9 @@ function findCandidates(line: string, lineStart: number): Candidate[] {
 		const token: NumberToken = {
 			decimals: match[1].split('.')[1]?.length ?? 0,
 			end: lineStart + valueStart + match.index + match[1].length,
-			integer: /^\d+$/.test(match[1]),
+			/** `1f` and `1h` are floats. */
+			integer: /^\d+$/.test(match[1]) && !/[fh]/i.test(match[2]),
 			start: lineStart + valueStart + start,
-			suffix: '',
 			value: Number(match[1]) * (negative ? -1 : 1),
 		};
 		return [token];
@@ -194,10 +196,10 @@ function findRandomFunctions(masked: string): { end: number; start: number }[] {
 	});
 }
 
-function formatNumber(value: number, integer: boolean): string {
+/** 4 decimals hold a color byte, a finer slider gets one more than its step. `toFixed` never writes `1e-7`. */
+function formatNumber({ integer, step }: Tweak, value: number): string {
 	if (integer) return String(value);
-	const text = String(Number(value.toFixed(4)));
-	return text.includes('.') ? text : `${text}.0`;
+	return value.toFixed(Math.max(4, 1 - Math.round(Math.log10(step)))).replace(/(?<=\.\d+?)0+$/, '');
 }
 
 /** @example humanize('petalSize') // 'Petal size' */
