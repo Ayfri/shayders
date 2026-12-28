@@ -72,7 +72,7 @@ function contextualHover(unit: WgslUnit, name: string, index: number): Sections 
 	if (before === '@') return ATTRIBUTE_DOCS[name] ? [codeBlock(`@${name}`), ATTRIBUTE_DOCS[name]] : null;
 	const attribute = unit.syntax.attributes.find(({ end, start }) => start < index && index < end)?.name;
 	const directive = unit.syntax.directives.find(({ end, start }) => start < index && index < end)?.keyword;
-	const word = (docs: Readonly<Record<string, string>>) => (docs[name] ? [codeBlock(name), docs[name]] : null);
+	const word = (docs: Readonly<Record<string, string>>) => (Object.hasOwn(docs, name) ? [codeBlock(name), docs[name]] : null);
 	if (attribute === 'builtin' && BUILTIN_VALUE_DOCS[name]) {
 		const { description, enable, type: valueType } = BUILTIN_VALUE_DOCS[name];
 		return [codeBlock(`@builtin(${name}): ${valueType}`), paragraphs(description, enable && `Needs \`enable ${enable};\` at the top of the shader.`)];

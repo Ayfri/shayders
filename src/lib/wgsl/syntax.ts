@@ -269,6 +269,8 @@ function findTemplates(tokens: Token[]): Map<number, number> {
 export const BINARY_PRECEDENCE: Readonly<Record<string, number>> = {
 	'||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7, '<<': 8, '>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10,
 };
+/** Looked up with words of the shader: without a prototype, `toString` is not an operator. */
+Object.setPrototypeOf(BINARY_PRECEDENCE, null);
 const ASSIGN_RE = /^(?:[-+*/%&|^]|<<|>>)?=$/;
 const GLSL_QUALIFIERS = new Set(['attribute', 'centroid', 'const', 'flat', 'highp', 'in', 'inout', 'lowp', 'mediump', 'out', 'smooth', 'uniform', 'varying']);
 const KEYWORDS = new Set(Object.keys(KEYWORD_DOCS));
@@ -602,7 +604,8 @@ class Parser {
 	private glslVariables(start: number, qualifiers: string[], kind: VariableDeclaration['kind'], attributes: Attribute[], owner: StructDeclaration | null = null): GlslGroup {
 		const group: GlslGroup = { arrays: [], declarations: [], end: start, qualifiers, start, typeIndex: this.index };
 		const { scope } = this;
-		const name = this.name();
+		/** Not always a name: the qualifiers can be all there is, like the `in out` of a struct being typed. */
+		const name = this.typeExpression();
 		const typeArray = this.text() === '[' ? this.bracketRange() : null;
 		do {
 			if (!this.isName()) break;
@@ -622,7 +625,8 @@ class Parser {
 	private bracketRange(): Range {
 		const open = this.index;
 		const close = this.inside(open, () => void this.expression());
-		return { end: close, start: open + 1 };
+		/** Without its `]` the brackets run to the end of the block, which is no array length. */
+		return { end: this.syntax.match[open] < 0 ? open + 1 : close, start: open + 1 };
 	}
 
 	private statements(): void {
@@ -747,7 +751,7 @@ class Parser {
 			this.push({ declaration, kind: 'declaration' }, start, inHeader);
 			return;
 		}
-		const isStart = this.isName() || /^(?:[(*&]|\+\+|--)$/.test(this.text()) || this.syntax.tokens[start].kind === 'number' || /^(?:true|false|[-!~])$/.test(this.text());
+		const isStart = this.isName() || /^(?:[(*&]|\+\+|--)$/.test(this.text()) || this.syntax.tokens[start]?.kind === 'number' || /^(?:true|false|[-!~])$/.test(this.text());
 		if (!isStart) {
 			this.endStatement();
 			return;

@@ -225,3 +225,5 @@ export const BUILTIN_FUNCTIONS: Readonly<Record<string, WgslDoc>> = {
 	quadSwapX: { signature: 'fn quadSwapX(x: T) -> T', type: 'number', description: 'Reads the value of the horizontal neighbor in the 2 by 2 quad.', enable: 'subgroups' },
 	quadSwapY: { signature: 'fn quadSwapY(x: T) -> T', type: 'number', description: 'Reads the value of the vertical neighbor in the 2 by 2 quad.', enable: 'subgroups' },
 };
+/** Looked up with names typed in the shader: without a prototype, `constructor` is not a built-in function. */
+Object.setPrototypeOf(BUILTIN_FUNCTIONS, null);

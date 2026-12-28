@@ -165,6 +165,9 @@ export function texelFormatDoc(format: string): string {
 	return `${channels.length} channel${channels.length > 1 ? 's' : ''} (${channels}) of ${depth}, ${CHANNEL_KINDS[kind]}.`;
 }
 
+/** These are looked up with names typed in the shader: without a prototype, `constructor` and `toString` have no documentation. */
+for (const table of [ATTRIBUTE_DOCS, BUILTIN_VALUE_DOCS, KEYWORD_DOCS, TYPE_DOCS]) Object.setPrototypeOf(table, null);
+
 /** Words only used between `<` and `>`: address spaces, access modes and storage texture formats. */
 export const ENUMERANTS: readonly string[] = [...Object.keys(ADDRESS_SPACE_DOCS), ...Object.keys(ACCESS_MODE_DOCS), ...TEXEL_FORMATS];
 

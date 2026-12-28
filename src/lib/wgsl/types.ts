@@ -53,7 +53,7 @@ export function parseType(text: string): WgslType {
 /** Shortest way to write the type, `vec3f` rather than `vec3<f32>`. */
 export function typeText({ args, name }: WgslType): string {
 	if (args.length === 0) return name;
-	const suffix = args.length === 1 && (VECTOR_RE.test(name) || MATRIX_RE.test(name)) ? { f16: 'h', f32: 'f', i32: 'i', u32: 'u' }[args[0].name] : undefined;
+	const suffix = args.length === 1 && (VECTOR_RE.test(name) || MATRIX_RE.test(name)) ? Object.keys(SUFFIX_TYPES).find((letter) => SUFFIX_TYPES[letter].name === args[0].name) : undefined;
 	return suffix ? `${name}${suffix}` : `${name}<${args.map(typeText).join(', ')}>`;
 }
 

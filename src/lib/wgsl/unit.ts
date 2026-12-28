@@ -77,6 +77,8 @@ export class WgslUnit {
 	private readonly callsByFunction: ReadonlyMap<FunctionDeclaration | null, CallExpr[]>;
 	private readonly namesByScope: ReadonlyMap<Scope, ReadonlyMap<string, Declaration[]>>;
 	private readonly expressionTypes = new Map<Expr, WgslType | null>();
+	/** Aliases `namedType` is in the middle of expanding. */
+	private readonly expanding = new Set<Declaration>();
 	private readonly purity = new Map<FunctionDeclaration, boolean>();
 	private readonly resolved = new Map<NameExpr, Found | null>();
 	private readonly uses = new Map<Declaration, NameExpr[]>();
@@ -219,7 +221,13 @@ export class WgslUnit {
 		if (expr.kind === 'literal') return type(expr.text.replace(/[iu]$/, ''));
 		if (expr.kind !== 'name') return type(this.slice(expr));
 		const found = this.resolve(expr);
-		if (found?.declaration.kind === 'alias' && found.declaration.type) return found.unit.namedType(found.declaration.type);
+		/** `alias A = A;`, or two aliases naming each other, stop at the name instead of looping forever. */
+		if (found?.declaration.kind === 'alias' && found.declaration.type && !this.expanding.has(found.declaration)) {
+			this.expanding.add(found.declaration);
+			const aliased = found.unit.namedType(found.declaration.type);
+			this.expanding.delete(found.declaration);
+			return aliased;
+		}
 		if (found) return type(expr.name);
 		if (expr.templateArgs) return type(expr.name, ...expr.templateArgs.map((arg) => this.namedType(arg)));
 		const glsl = GLSL_TYPES[expr.name];
@@ -317,7 +325,8 @@ export class WgslUnit {
 			const member = struct.declaration.members.find((candidate) => candidate.name === name);
 			return member ? struct.unit.declarationType(member) : null;
 		}
-		return resultMembers(owner)?.[name] ?? swizzleType(owner, name);
+		const members = resultMembers(owner);
+		return members && Object.hasOwn(members, name) ? members[name] : swizzleType(owner, name);
 	}
 
 	private callType(call: CallExpr): WgslType | null {

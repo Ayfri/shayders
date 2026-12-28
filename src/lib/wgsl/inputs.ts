@@ -45,3 +45,5 @@ const TEXTURE_INPUTS: Record<string, WgslInput> = {
 };
 
 export const WGSL_INPUTS: Readonly<Record<string, WgslInput>> = { ...UNIFORM_INPUTS, ...TEXTURE_INPUTS };
+/** Looked up with names typed in the shader: without a prototype, `constructor` is not an input. */
+Object.setPrototypeOf(WGSL_INPUTS, null);

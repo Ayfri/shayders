@@ -150,17 +150,18 @@ function parameterNames(unit: WgslUnit, call: CallExpr): string[] {
 		return declaration.kind === 'function' ? declaration.params.map(({ name }) => name) : declaration.kind === 'struct' ? declaration.members.map(({ name }) => name) : [];
 	}
 	if (BUILTIN_FUNCTIONS[callee.name]) {
-		const overloads = builtinOverloads(callee.name);
-		return overloads[unit.resolveBuiltin(call)?.index ?? 0].parameters.map(({ name }) => (VAGUE_NAMES.has(name) ? '' : name));
+		/** No overload fits the arguments: any names would be a guess. */
+		const resolved = unit.resolveBuiltin(call);
+		return resolved ? builtinOverloads(callee.name)[resolved.index].parameters.map(({ name }) => (VAGUE_NAMES.has(name) ? '' : name)) : [];
 	}
 	const built = unit.typeOf(call);
 	if (!built || !vectorSize(built)) return [];
-	/** `vec4f(uv, 0, 1)` gets `xy:`, `z:` and `w:`. */
+	/** `vec4f(uv, 0, 1)` gets `xy:`, `z:` and `w:`. An argument of unknown size counts as NaN, which slices to no name from there on. */
 	let filled = 0;
 	return args.map((arg) => {
 		const value = unit.typeOf(arg);
 		const start = filled;
-		filled += value ? vectorSize(value) || 1 : 1;
+		filled += value ? vectorSize(value) || 1 : NaN;
 		return SWIZZLE_SETS[0].slice(start, filled);
 	});
 }

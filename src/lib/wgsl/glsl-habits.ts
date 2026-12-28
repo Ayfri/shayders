@@ -111,6 +111,9 @@ export const SHADERTOY_INPUTS: Readonly<Partial<Record<string, string>>> = {
 	iTimeDelta: 'uDeltaTime',
 };
 
+/** These are looked up with names typed in the shader: without a prototype, `constructor` and `toString` find nothing. */
+for (const table of [COMPARISON_FUNCTIONS, GLSL_TYPES, MISSING_FUNCTIONS, RENAMED_FUNCTIONS, SHADERTOY_INPUTS, TEXTURE_FUNCTIONS]) Object.setPrototypeOf(table, null);
+
 /** Words WGSL keeps for later, a declaration can't use them. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set((
 	'NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return co_yield coherent '

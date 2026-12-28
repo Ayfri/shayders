@@ -10,6 +10,7 @@ import {
 import { isAbstract, isNumericScalar, sameType, scalarOf, SWIZZLE_SETS, typeText, vectorSize } from '#lib/wgsl/types.js';
 import { childrenOf, rootName, WgslUnit } from '#lib/wgsl/unit.js';
 import { BUILTIN_VALUE_DOCS, TYPE_DOCS } from '#lib/wgsl/vocabulary.js';
+import { fieldOf } from '#lib/wgsl/workspace.js';
 
 const IDEMPOTENT_FUNCTIONS = new Set(['abs', 'ceil', 'floor', 'fract', 'normalize', 'round', 'saturate', 'sign', 'trunc']);
 /** Functions that compare neighboring pixels, a compute shader has none. */
@@ -216,7 +217,10 @@ class WgslLinter {
 	/** Rewrites every declarator in place, what they are initialized with keeps its own fixes. */
 	private glslEdits(group: GlslGroup, write: (declaration: VariableDeclaration, type: string) => string, separator: string): GlslTextEdit[] {
 		return group.declarations.map((declaration, index) => {
-			const end = group.arrays[index] && this.unit.text(declaration.nameIndex + 1) === '[' ? this.unit.syntax.match[declaration.nameIndex + 1] + 1 : declaration.nameIndex + 1;
+			const open = declaration.nameIndex + 1;
+			/** An array still being typed has no `]`, the rewrite then stops at the name. */
+			const close = this.unit.text(open) === '[' ? this.unit.syntax.match[open] : -1;
+			const end = close < 0 ? open : close + 1;
 			const start = index === 0 ? group.start : declaration.nameIndex - 1;
 			return this.replace({ end, start }, (index === 0 ? '' : separator) + write(declaration, this.wgslType(group, index)));
 		});
@@ -445,9 +449,23 @@ class WgslLinter {
 		}
 	}
 
-	/** Uses of a declaration in the buffers sharing the scope. */
-	private isUsedElsewhere(name: string): boolean {
-		return this.unit.syntax.mentions.has(name) || this.sharedNames.has(name);
+	/** Uses the references don't list: code too broken to parse, and for module names the buffers sharing the scope. */
+	private isUsedElsewhere({ name, scope }: Declaration): boolean {
+		return this.unit.syntax.mentions.has(name) || (!scope.parent && this.sharedNames.has(name));
+	}
+
+	private checkReservedName(declaration: Declaration): void {
+		const { kind, name, nameIndex } = declaration;
+		if (!RESERVED_WORDS.has(name)) return;
+		const range = this.at(nameIndex);
+		/** A member is read as `value.name`, which is not a name in scope. */
+		const isMember = kind === 'member';
+		const uses = isMember
+			? this.unit.syntax.members.filter((member) => fieldOf(this.unit, member)?.declaration === declaration).map(({ nameIndex }) => nameIndex)
+			: this.unit.references(declaration).map(({ start }) => start);
+		const canRename = !this.isUsedElsewhere(declaration) && !(isMember && this.unit.shared.some(({ syntax }) => syntax.members.some((member) => member.name === name)));
+		const rename = () => this.fix(`Rename to '${name}_'`, ...[nameIndex, ...uses].map((index) => this.replace(this.at(index), `${name}_`)));
+		this.report('reserved-word', 'error', range, `'${name}' is reserved by WGSL, pick another name.`, canRename ? [rename()] : []);
 	}
 
 	private checkDeclarations(): void {
@@ -472,16 +490,13 @@ class WgslLinter {
 
 		for (const declaration of declarations) {
 			const { name, nameIndex } = declaration;
+			this.checkReservedName(declaration);
 			if (declaration.kind === 'member') continue;
-			if (RESERVED_WORDS.has(name)) {
-				const range = this.at(nameIndex);
-				this.report('reserved-word', 'error', range, `'${name}' is reserved by WGSL, pick another name.`, this.isUsedElsewhere(name) ? [] : [this.fix(`Rename to '${name}_'`, this.replace(range, `${name}_`), ...this.unit.references(declaration).map((reference) => this.replace(this.at(reference.start), `${name}_`)))]);
-			}
 			const references = this.unit.references(declaration);
 			if (declaration.kind === 'function' || declaration.kind === 'struct') {
 				const isEntry = declaration.kind === 'function' && declaration.attributes.some((attribute) => /^(?:compute|fragment|vertex)$/.test(attribute.name));
 				const isRead = references.some(({ start }) => start < declaration.start || start >= declaration.end);
-				if (isEntry || isRead || name.startsWith('_') || (name === 'main' && declaration.kind === 'function') || this.isUsedElsewhere(name)) continue;
+				if (isEntry || isRead || name.startsWith('_') || (name === 'main' && declaration.kind === 'function') || this.isUsedElsewhere(declaration)) continue;
 				const label = declaration.kind === 'function' ? 'Function' : 'Struct';
 				this.report(`unused-${declaration.kind}`, declaration.kind === 'function' ? 'warning' : 'hint', this.at(nameIndex), `${label} '${name}' is never ${declaration.kind === 'function' ? 'called' : 'used'}.`, [this.fix(`Remove unused ${label.toLowerCase()} '${name}'`, this.remove(declaration))], true);
 				continue;
@@ -513,7 +528,7 @@ class WgslLinter {
 		if (!isLocal && !glsl && kind === 'var' && !space && type && !/^(?:binding_array|sampler|texel_buffer|texture_)/.test(type.name)) {
 			this.report('module-scope', 'error', this.at(keywordIndex), `A 'var' outside functions says where it lives, var<private> gives each pixel its own.`, [this.fix(`Change to 'var<private>'`, this.replace(this.at(keywordIndex), 'var<private>'))]);
 		}
-		if (name.startsWith('_') || this.isUsedElsewhere(name)) return;
+		if (name.startsWith('_') || this.isUsedElsewhere(declaration)) return;
 
 		const label = DECLARATION_LABELS[kind];
 		const isRead = references.length > writes.length;
