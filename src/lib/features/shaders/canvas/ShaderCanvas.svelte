@@ -96,10 +96,12 @@
 	/** Shadertoy shaders name keys by the deprecated `keyCode`, its texture has one column for each. */
 	function handleCanvasKeydown(event: KeyboardEvent): void {
 		if (!usesKeyboard || event.key === 'Tab' || event.key === 'Escape') return;
+		/** macOS sends no `keyup` for a key released while Cmd is held, it would stay pressed. */
+		if (event.metaKey) return runtime.keyboard.releaseAll();
 		/** Shortcuts stay the browser's, Ctrl or Alt pressed alone are keys a shader can read. */
-		if (event.metaKey || (event.ctrlKey && event.key !== 'Control') || (event.altKey && event.key !== 'Alt')) return;
-		/** 32 to 40 are space, page up and down, end, home and the arrows, which would scroll the page. */
-		if (event.keyCode >= 32 && event.keyCode <= 40) event.preventDefault();
+		if ((event.ctrlKey && event.key !== 'Control') || (event.altKey && event.key !== 'Alt')) return;
+		/** Arrows and space scroll the page, `/` and Alt move the focus in Firefox. F5 or F12 keep working. */
+		if (!/^F\d+$/.test(event.key)) event.preventDefault();
 		runtime.keyboard.keyDown(event.keyCode, event.repeat);
 	}
 
@@ -178,7 +180,7 @@
 		{#key contextKey}
 			<canvas
 				{@attach attachRuntime}
-				class={['block h-full w-full touch-none', usesKeyboard && 'focus:outline-2 focus:-outline-offset-2 focus:outline-accent']}
+				class={['peer block h-full w-full touch-none', usesKeyboard && 'focus:outline-2 focus:-outline-offset-2 focus:outline-accent']}
 				height={600}
 				width={800}
 				tabindex={usesKeyboard ? 0 : undefined}
@@ -196,6 +198,10 @@
 				onpointerleave={() => runtime.setMouseDown(false)}
 			></canvas>
 		{/key}
+
+		{#if usesKeyboard}
+			<p class="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-black/55 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm peer-focus:hidden pointer-coarse:hidden">Click to use the keyboard</p>
+		{/if}
 
 		<ShaderCanvasControls
 			{buildTime}
