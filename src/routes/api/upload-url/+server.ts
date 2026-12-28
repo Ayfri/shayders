@@ -13,7 +13,7 @@ import {
 } from '#features/shaders/assets/shader-asset-policy.js';
 import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
 import { deleteR2Objects, putR2Asset } from '#lib/server/r2.js';
-import { assertWithinQuota, readAssetStorage } from '#lib/server/shader-assets.js';
+import { assertWithinQuota, listReferencedAssetKeys, listUserAssets, measureAssetStorage } from '#lib/server/shader-assets.js';
 
 /** The biggest allowed file plus room for the multipart framing and metadata, checked before the body is buffered. */
 const MAX_REQUEST_BYTES = SHADER_VIDEO_MAX_BYTES + 64 * 1024;
@@ -60,12 +60,13 @@ export const POST: RequestHandler = async ({ request }) => {
 	const kind = getBinaryChannelTypeFromMime(body.mime);
 	if (!kind) error(400, 'Unsupported asset type.');
 
-	const storage = await readAssetStorage(pb, bucket, user.id, body.replacingKey);
+	const [assets, referencedKeys] = await Promise.all([listUserAssets(bucket, user.id), listReferencedAssetKeys(pb, user.id)]);
+	const storage = measureAssetStorage(assets, referencedKeys, body.replacingKey);
 	assertWithinQuota(storage.usedBytes + body.size);
 
 	const { key, publicUrl } = await putR2Asset(bucket, { userId: user.id, filename: body.filename, mime: body.mime }, file);
-	/** Parallel uploads all pass the check above before any of them is stored, so usage is read again with the file counted. */
-	const { usedBytes } = await readAssetStorage(pb, bucket, user.id, body.replacingKey);
+	/** Parallel uploads all pass the check above before any of them is stored, so R2 is listed again with the file counted. */
+	const { usedBytes } = measureAssetStorage(await listUserAssets(bucket, user.id), referencedKeys, body.replacingKey);
 	if (usedBytes > SHADER_USER_QUOTA_BYTES) await deleteR2Objects(bucket, [key]);
 	assertWithinQuota(usedBytes);
 	if (storage.staleKeys.length > 0) waitUntil(deleteR2Objects(bucket, storage.staleKeys).catch((err) => console.error('Failed to delete stale assets:', err)));

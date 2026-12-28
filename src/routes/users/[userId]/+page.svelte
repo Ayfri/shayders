@@ -267,21 +267,23 @@
 							</div>
 						{/if}
 
-						<div class="rounded-xl border border-border bg-surface p-5">
-							<div class="flex items-center justify-between gap-3">
-								<p class="flex items-center gap-2 text-sm font-medium text-foreground"><HardDrive size={15} class="text-accent" /> Storage</p>
-								<p class="text-xs text-muted tabular-nums">{Math.round(ownerQuota.usedPercent)}% used</p>
+						{#if data.storage}
+							<div class="rounded-xl border border-border bg-surface p-5">
+								<div class="flex items-center justify-between gap-3">
+									<p class="flex items-center gap-2 text-sm font-medium text-foreground"><HardDrive size={15} class="text-accent" /> Storage</p>
+									<p class="text-xs text-muted tabular-nums">{Math.round(ownerQuota.usedPercent)}% used</p>
+								</div>
+								<p class="mt-3 text-2xl font-semibold text-white tabular-nums">
+									{formatBytes(ownerQuota.usedBytes)} <span class="text-sm font-normal text-subtle">/ {formatBytes(ownerQuota.totalBytes)}</span>
+								</p>
+								<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-panel">
+									<div class="h-full rounded-full bg-linear-to-r from-accent to-sky-400 transition-[width] duration-300" style:width="{ownerQuota.usedPercent}%"></div>
+								</div>
+								<p class="mt-3 text-xs leading-5 text-muted">
+									{plural(uploadedMediaCount, 'media item')}, {formatBytes(ownerQuota.remainingBytes)} left. Images up to {formatBytes(SHADER_IMAGE_MAX_BYTES)}, videos up to {formatBytes(SHADER_VIDEO_MAX_BYTES)}.
+								</p>
 							</div>
-							<p class="mt-3 text-2xl font-semibold text-white tabular-nums">
-								{formatBytes(ownerQuota.usedBytes)} <span class="text-sm font-normal text-subtle">/ {formatBytes(ownerQuota.totalBytes)}</span>
-							</p>
-							<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-panel">
-								<div class="h-full rounded-full bg-linear-to-r from-accent to-sky-400 transition-[width] duration-300" style:width="{ownerQuota.usedPercent}%"></div>
-							</div>
-							<p class="mt-3 text-xs leading-5 text-muted">
-								{plural(uploadedMediaCount, 'media item')}, {formatBytes(ownerQuota.remainingBytes)} left. Images up to {formatBytes(SHADER_IMAGE_MAX_BYTES)}, videos up to {formatBytes(SHADER_VIDEO_MAX_BYTES)}.
-							</p>
-						</div>
+						{/if}
 
 						<div class="rounded-xl border border-red-900/50 bg-red-950/10 p-5">
 							<p class="flex items-center gap-2 text-sm font-medium text-red-400"><TriangleAlert size={15} /> Danger zone</p>

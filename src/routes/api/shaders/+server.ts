@@ -15,7 +15,7 @@ import { SHADER_CONTENT_MAX_BYTES, SHADER_DESCRIPTION_MAX_LENGTH, SHADER_NAME_MA
 import { authenticatePocketBaseRequest } from '#lib/server/pocketbase-auth.js';
 import { failRecordLoad } from '#lib/server/pocketbase-errors.js';
 import { copyR2Asset, deleteR2Objects, getObjectHead, getUserAssetPrefix } from '#lib/server/r2.js';
-import { assertWithinQuota, deleteUnreferencedAssets, readAssetStorage } from '#lib/server/shader-assets.js';
+import { assertWithinQuota, deleteUnreferencedAssets, listReferencedAssetKeys, listUserAssets, measureAssetStorage } from '#lib/server/shader-assets.js';
 
 type Visibility = keyof typeof ShadersVisiblityOptions;
 type BinaryChannel = Extract<PersistedShaderChannel, { key: string }>;
@@ -102,7 +102,8 @@ async function verifyChannel(bucket: R2Bucket, channel: PersistedShaderChannel, 
 /** Copies the fork source's assets once each, after checking they fit in the user's quota. */
 async function copyForkedAssets(pb: TypedPocketBase, bucket: R2Bucket, userId: string, channels: BinaryChannel[]): Promise<Map<string, string>> {
 	const sizes = new Map(channels.map((channel) => [channel.key, channel.size]));
-	const storage = await readAssetStorage(pb, bucket, userId);
+	const [assets, referencedKeys] = await Promise.all([listUserAssets(bucket, userId), listReferencedAssetKeys(pb, userId)]);
+	const storage = measureAssetStorage(assets, referencedKeys);
 	assertWithinQuota(storage.usedBytes + sizes.values().reduce((total, size) => total + size, 0));
 	if (storage.staleKeys.length > 0) waitUntil(deleteR2Objects(bucket, storage.staleKeys).catch((err) => console.error('Failed to delete stale assets:', err)));
 

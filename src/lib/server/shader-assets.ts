@@ -14,24 +14,26 @@ export interface AssetStorage {
 /** Editor tabs keep unsaved uploads alive this long before they count as abandoned. */
 const ORPHAN_TTL_MS = 24 * 60 * 60 * 1000;
 
-async function listReferencedAssetKeys(pb: TypedPocketBase, userId: string): Promise<Set<string>> {
-	const shaders = await pb.collection('shaders').getFullList({
+export function collectAssetKeys(shaders: readonly { content: unknown }[]): Set<string> {
+	return new Set(shaders.flatMap((shader) => extractStoredAssetKeys(shader.content)));
+}
+
+export async function listReferencedAssetKeys(pb: TypedPocketBase, userId: string): Promise<Set<string>> {
+	return collectAssetKeys(await pb.collection('shaders').getFullList({
 		fields: 'content',
 		filter: pb.filter('user_id = {:userId}', { userId }),
-	});
-	return new Set(shaders.flatMap((shader) => extractStoredAssetKeys(shader.content)));
+	}));
+}
+
+export function listUserAssets(bucket: R2Bucket, userId: string): Promise<R2Object[]> {
+	return listR2Prefix(bucket, getUserAssetPrefix(userId));
 }
 
 /**
  * Quota usage comes from what R2 actually stores, so uploads never saved into a shader still count.
  * An unreferenced object goes stale once abandoned, or right away when it's the asset the editor just replaced.
  */
-export async function readAssetStorage(pb: TypedPocketBase, bucket: R2Bucket, userId: string, replacedKey: string | null = null): Promise<AssetStorage> {
-	const [objects, referencedKeys] = await Promise.all([
-		listR2Prefix(bucket, getUserAssetPrefix(userId)),
-		listReferencedAssetKeys(pb, userId),
-	]);
-
+export function measureAssetStorage(objects: readonly R2Object[], referencedKeys: ReadonlySet<string>, replacedKey: string | null = null): AssetStorage {
 	const abandonedBefore = Date.now() - ORPHAN_TTL_MS;
 	const storage: AssetStorage = { mediaCount: 0, staleKeys: [], usedBytes: 0 };
 	for (const object of objects) {

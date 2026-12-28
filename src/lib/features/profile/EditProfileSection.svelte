@@ -37,8 +37,8 @@
 		nameError = '';
 		nameSuccess = false;
 		try {
+			/** The SDK copies the updated record into the session, which refreshes `auth.user`. */
 			await pb.collection('users').update(auth.user.id, { name: name.trim() });
-			await pb.collection('users').authRefresh();
 			nameSuccess = true;
 			window.setTimeout(() => (nameSuccess = false), 2000);
 		} catch (err) {
@@ -57,7 +57,6 @@
 		formData.append('avatar', file);
 		try {
 			await pb.collection('users').update(auth.user.id, formData);
-			await pb.collection('users').authRefresh();
 		} catch (err) {
 			avatarError = err instanceof Error ? err.message : 'Failed to upload avatar.';
 		} finally {

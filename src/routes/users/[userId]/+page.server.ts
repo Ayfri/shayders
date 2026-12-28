@@ -1,8 +1,7 @@
-import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
-import { ClientResponseError } from 'pocketbase';
 import { getAvatarUrl } from '#lib/pocketbase.js';
-import { readAssetStorage } from '#lib/server/shader-assets.js';
+import { failRecordLoad } from '#lib/server/pocketbase-errors.js';
+import { collectAssetKeys, listUserAssets, measureAssetStorage } from '#lib/server/shader-assets.js';
 import { countStoredAssets, hydrateShaderContent, sumStoredAssetBytes } from '#features/shaders/model/shader-content.js';
 import { getShaderListSort, normalizeShaderSort } from '#features/shaders/model/shader-list.js';
 import type { PageServerLoad } from './$types';
@@ -10,32 +9,28 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const { pb } = locals;
 	const selectedSort = normalizeShaderSort(url.searchParams.get('sort'));
-	const profileUser = await pb.collection('users').getOne(params.userId).catch((err: unknown) => {
-		if (err instanceof ClientResponseError && err.status === 404) error(404, "This user doesn't exist or may have been removed.");
-		console.error('Failed to load a profile:', err);
-		error(503, 'The database is not answering, reload the page in a moment.');
-	});
-	const isOwner = locals.user?.id === profileUser.id;
+	/** The session refresh already returned the owner's own record. */
+	const owner = locals.user?.id === params.userId ? locals.user : null;
+	const isOwner = owner !== null;
+	const profileUser = owner ?? await pb.collection('users').getOne(params.userId).catch(failRecordLoad("This user doesn't exist or may have been removed."));
 
-	const [shaders, storage] = await Promise.all([
+	const [shaders, assets] = await Promise.all([
 		pb.collection('shaders')
-			.getList(1, 100, {
+			.getFullList({
 				fields: 'id,name,description,created,visiblity,content',
 				filter: isOwner
 					? pb.filter('user_id = {:userId}', { userId: profileUser.id })
 					: pb.filter("user_id = {:userId} && visiblity = 'public'", { userId: profileUser.id }),
 				sort: getShaderListSort(selectedSort),
 			})
-			.then((result) => result.items)
 			.catch((err: unknown) => {
 				console.error("Failed to load a profile's shaders:", err);
 				return null;
 			}),
-		/** Read from R2 like the upload quota, so the owner sees the same usage the server enforces. */
-		isOwner
-			? readAssetStorage(pb, env.ASSETS_STORAGE, profileUser.id).then(({ mediaCount, usedBytes }) => ({ mediaCount, usedBytes }))
-			: null,
+		isOwner ? listUserAssets(env.ASSETS_STORAGE, profileUser.id) : null,
 	]);
+	/** Read from R2 like the upload quota, so the owner sees the same usage the server enforces. */
+	const storage = shaders && assets ? measureAssetStorage(assets, collectAssetKeys(shaders)) : null;
 
 	return {
 		isOwner,
@@ -58,6 +53,6 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			mediaCount: countStoredAssets(shader.content),
 			...hydrateShaderContent(shader.content),
 		})),
-		storage,
+		storage: storage && { mediaCount: storage.mediaCount, usedBytes: storage.usedBytes },
 	};
 };
