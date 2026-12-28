@@ -20,8 +20,8 @@ void main() {
 export const defaultBufferShader = `precision highp float;
 uniform float uTime;
 uniform vec2 uResolution;
-// Buffers above this one in the tab order are available as uBufferA, uBufferB, etc. (sampler2D)
-// Read them at gl_FragCoord.xy / uResolution
+// Buffers are available as uBufferA, uBufferB, etc. (sampler2D) with what they held on the previous frame.
+// A buffer can read itself too, at gl_FragCoord.xy / uResolution
 
 void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;

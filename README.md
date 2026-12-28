@@ -31,7 +31,7 @@ Access these uniforms in your shaders:
 - `uMouseDrag` (vec4) - Shadertoy's `iMouse`: position while dragging and where the last press happened
 - `uResolution` (vec2) - Canvas resolution
 - `uTime` (float) - Current time in seconds
-- `uBufferA` to `uBufferH` (sampler2D) - Output of each offscreen buffer
+- `uBufferA` to `uBufferH` (sampler2D) - Previous frame of each offscreen buffer, a buffer can read its own
 
 ### 🖼️ Texture Channels
 - **4 texture channels** (`uChannel0` to `uChannel3`) for images, videos, webcam, keyboard or another buffer
@@ -43,7 +43,6 @@ Access these uniforms in your shaders:
 ### 🧪 WebGPU (experimental)
 - **WGSL shaders** - the switch starts a WGSL version of the shader and keeps the GLSL code until you leave the page, translating one into the other isn't possible
 - **Compute buffers** - "+ Compute" adds a buffer filled by a compute shader, which can write to any pixel
-- **Buffers with a memory** - every pass reads the previous frame of every buffer, its own included
 - **`/webgpu`** - lists every WebGPU and WGSL feature with what your device supports, next to live WGSL shaders, compute included
 - Browsers without WebGPU show a message instead of the shader
 

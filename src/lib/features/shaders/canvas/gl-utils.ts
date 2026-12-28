@@ -174,20 +174,15 @@ export function createQuadBuffer(gl: WebGLRenderingContext): WebGLBuffer | null 
 	return quadBuffer;
 }
 
-export function bindBufferTextures(
+/** Every pass reads the previous frame of the buffers, its own included: it draws in the other texture of the pair. */
+function bindBufferTextures(
 	gl: WebGLRenderingContext,
 	locs: ProgramLocs,
-	currentTarget: string,
 	order: string[],
 	getBufferTexture: (id: string) => WebGLTexture | null,
 ): void {
 	for (let index = 0; index < order.length && index < BUFFER_UNIFORM_NAMES.length; index += 1) {
 		gl.activeTexture(gl.TEXTURE0 + index);
-		if (order[index] === currentTarget) {
-			gl.bindTexture(gl.TEXTURE_2D, null);
-			continue;
-		}
-
 		const loc = locs.buffers[index];
 		const texture = getBufferTexture(order[index]);
 		gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -308,7 +303,7 @@ export function renderPasses(
 		gl.bindFramebuffer(gl.FRAMEBUFFER, id === 'image' ? null : state.fbo[1 - state.prevIdx]);
 		gl.useProgram(state.program);
 		gl.viewport(0, 0, values.width, values.height);
-		bindBufferTextures(gl, state.locs, id, userOrder, frontTexture);
+		bindBufferTextures(gl, state.locs, userOrder, frontTexture);
 		channelTextures.bind(state.locs, (channel) => (channel.bufferId ? frontTexture(channel.bufferId) : null), CHANNEL_UNIFORM_NAMES.length);
 		applyStandardUniforms(gl, state.locs, values);
 		drawQuad(gl, quadBuffer, state.locs.aPosition);

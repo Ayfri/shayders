@@ -530,7 +530,7 @@ export const UNIFORM_DOCS: Record<string, { signature: string; description: stri
 	uChannel3: { signature: 'uniform sampler2D uChannel3', description: 'Texture of channel 3: an image, a video, the webcam, the keyboard or a buffer.' },
 	...Object.fromEntries(BUFFER_UNIFORM_NAMES.map((name) => [name, {
 		signature: `uniform sampler2D ${name}`,
-		description: `Image drawn by Buffer ${name.at(-1)}, read it at \`gl_FragCoord.xy / uResolution\`.`,
+		description: `Previous frame of Buffer ${name.at(-1)}, which can read itself to build on its own past. Read it at \`gl_FragCoord.xy / uResolution\`.`,
 	}])),
 };
 
