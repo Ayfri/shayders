@@ -7,7 +7,6 @@ export interface GlslDoc {
 	description: string;
 	/** Edge cases and tips, shown in hovers and in the expanded panel entry. */
 	details?: string;
-	returns?: string;
 	params?: Record<string, string>;
 	examples?: string[];
 	/** Why a fragment shader of this GLSL version can't use it, reported by the linter. */
@@ -190,7 +189,7 @@ const BUILTINS: Record<string, BuiltinSource> = {
 		es3Signature: 'genType mix(genType x, genType y, genBType a)',
 		description: 'Blends from *x* to *y*: 0 gives *x*, 1 gives *y*, 0.5 the middle.',
 		details: 'Computes `x * (1.0 - a) + y * a`.',
-		params: { a: 'How far to go from *x* to *y*, a boolean picks one or the other.', x: 'Start value.', y: 'End value.' },
+		params: { a: 'How far to go from *x* to *y*, from 0 to 1. A boolean picks one or the other.', x: 'Start value.', y: 'End value.' },
 		examples: ['float v = mix(2.0, 4.0, 0.25);  // 2.5', 'vec3 sky = mix(bottomColor, topColor, uv.y);'],
 	},
 	step: {
@@ -340,7 +339,7 @@ const BUILTINS: Record<string, BuiltinSource> = {
 	texelFetch: {
 		signature: 'vec4 texelFetch(sampler2D sampler, ivec2 coord, int lod)\nvec4 texelFetch(sampler3D sampler, ivec3 coord, int lod)\nvec4 texelFetch(sampler2DArray sampler, ivec3 coord, int lod)',
 		description: 'Reads one exact texel, without any blending between neighbors.',
-		details: `Gives garbage outside the texture. Handy to read back data a buffer stored. ${INTEGER_TEXTURES}`,
+		details: `Gives 0 outside the texture. Handy to read back data a buffer stored. ${INTEGER_TEXTURES}`,
 		es1Unavailable: ES3_ONLY,
 		params: { ...TEXTURE_PARAMS, coord: 'Position in texels, `(0, 0)` is the bottom-left one.' },
 		examples: ['vec4 previous = texelFetch(uBufferA, ivec2(gl_FragCoord.xy), 0);'],
