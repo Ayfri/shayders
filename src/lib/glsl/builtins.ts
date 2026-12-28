@@ -1,3 +1,5 @@
+import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
+
 export interface GlslDoc {
 	/** Overloads separated by `\n`. */
 	signature: string;
@@ -526,8 +528,11 @@ export const UNIFORM_DOCS: Record<string, { signature: string; description: stri
 	uChannel1: { signature: 'uniform sampler2D uChannel1', description: 'Texture of channel 1: an image, a video, the webcam or a buffer.' },
 	uChannel2: { signature: 'uniform sampler2D uChannel2', description: 'Texture of channel 2: an image, a video, the webcam or a buffer.' },
 	uChannel3: { signature: 'uniform sampler2D uChannel3', description: 'Texture of channel 3: an image, a video, the webcam or a buffer.' },
-	uBufferA: { signature: 'uniform sampler2D uBufferA', description: 'Image drawn by Buffer A, read it at `gl_FragCoord.xy / uResolution`.' },
-	uBufferB: { signature: 'uniform sampler2D uBufferB', description: 'Image drawn by Buffer B, read it at `gl_FragCoord.xy / uResolution`.' },
-	uBufferC: { signature: 'uniform sampler2D uBufferC', description: 'Image drawn by Buffer C, read it at `gl_FragCoord.xy / uResolution`.' },
-	uBufferD: { signature: 'uniform sampler2D uBufferD', description: 'Image drawn by Buffer D, read it at `gl_FragCoord.xy / uResolution`.' },
+	...Object.fromEntries(BUFFER_UNIFORM_NAMES.map((name) => [name, {
+		signature: `uniform sampler2D ${name}`,
+		description: `Image drawn by Buffer ${name.at(-1)}, read it at \`gl_FragCoord.xy / uResolution\`.`,
+	}])),
 };
+
+/** Looked up with names typed in the shader: without a prototype, `constructor` is not a built-in. */
+for (const table of [ES1_DOCS, ES3_DOCS, UNIFORM_DOCS]) Object.setPrototypeOf(table, null);

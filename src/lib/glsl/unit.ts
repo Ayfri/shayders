@@ -1,4 +1,3 @@
-import type { editor } from 'monaco-editor/editor';
 import { builtinDocs } from '#lib/glsl/builtins.js';
 import { GLSL_TYPES } from '#lib/glsl/types.js';
 import { declaresEs3 } from '#lib/glsl/version.js';
@@ -41,7 +40,7 @@ export interface Declaration {
 	arrayOpen: number;
 	nameIndex: number;
 	fn: FunctionInfo | null;
-	/** Token index closing the enclosing block, the token count for globals. */
+	/** Token index closing the scope: the enclosing block, or the loop of a `for` variable. The token count for globals. */
 	scopeEnd: number;
 	/** Token indices of the whole statement (`;` included) and of this declarator alone (`end` exclusive). */
 	statementStart: number;
@@ -72,8 +71,10 @@ export interface MacroInfo {
 }
 
 /** One GLSL lexical token per match, whitespace is skipped by the global flag. */
-const TOKEN_RE = /(#(?:[^\n\\]|\\[^])*)|([A-Za-z_]\w*)|((?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?|\d+(?:[eE][+-]?\d+)?[fF]|\d+[eE][+-]?\d+)|(0[xX][\dA-Fa-f]+[uU]?|\d+[uU]?)|(<<=|>>=|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||\^\^|[-+*/%&|^]=|\S)/g;
+const TOKEN_RE = /(#(?:[^\n\\]|\\(?:\r\n|[^]))*)|([A-Za-z_]\w*)|((?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?|\d+(?:[eE][+-]?\d+)?[fF]|\d+[eE][+-]?\d+)|(0[xX][\dA-Fa-f]+[uU]?|\d+[uU]?)|(<<=|>>=|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||\^\^|[-+*/%&|^]=|\S)/g;
 const DEFINE_RE = /^#\s*define\s+(\w+)(\([^)]*\))?\s*([\s\S]*)$/;
+/** A `\` ending a line continues a directive on the next one. */
+const CONTINUATION_RE = /\\\r?\n/g;
 const COMMENT_RE = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 
 export const BUILTIN_TYPES = new Set(GLSL_TYPES);
@@ -92,6 +93,8 @@ export const ASSIGN_OPS = new Set(['=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>
 export const BINARY_PRECEDENCE: Readonly<Record<string, number>> = {
 	'*': 5, '/': 5, '%': 5, '+': 4, '-': 4, '<': 3, '>': 3, '<=': 3, '>=': 3, '==': 2, '!=': 2, '&&': 1, '^^': 1, '||': 1,
 };
+/** Looked up with any token of the shader: without a prototype, `constructor` is not an operator. */
+Object.setPrototypeOf(BINARY_PRECEDENCE, null);
 /** Tokens after which an expression starts fresh, any replacement fits without parentheses. */
 const OPEN_CONTEXT = new Set(['(', '[', ',', ';', '{', '}', '?', ':', 'return', ...ASSIGN_OPS]);
 const CLOSE_CONTEXT = new Set([')', ']', ',', ';', '?', ':']);
@@ -109,6 +112,13 @@ const GENERIC_TYPES: Readonly<Record<string, RegExp>> = {
 	uvecN: /^uvec[234]$/,
 	vecN: /^vec[234]$/,
 };
+/** Looked up with the parameter types of the shader's functions, a struct may be called `constructor`. */
+Object.setPrototypeOf(GENERIC_TYPES, null);
+
+/** Vector prefix of the generic return types sized after the arguments. */
+const GENERIC_PREFIXES: Readonly<Partial<Record<string, string>>> = { bvecN: 'b', genBType: 'b', genIType: 'i', genType: '', genUType: 'u' };
+/** Scalar type of each vector prefix. */
+const SCALARS: Readonly<Record<string, string>> = { '': 'float', b: 'bool', i: 'int', u: 'uint' };
 
 /** Whether a built-in parameter documented as `param` takes a value of `type`: `genType` takes `vec3`, `sampler2D` takes `usampler2D` too. */
 export function acceptsType(param: string, type: string): boolean {
@@ -148,6 +158,8 @@ export class GlslUnit {
 	readonly declarations: Declaration[] = [];
 	readonly structs = new Map<string, StructInfo>();
 	readonly defines = new Map<string, MacroInfo>();
+	/** Identifiers of every `#define` body, redefinitions included, the parameters of each macro left out. */
+	readonly macroWords = new Set<string>();
 	readonly declarationStarts = new Set<number>();
 	/** Name indexes, scope resolution runs for every identifier of the lint pass. */
 	private readonly declarationsByName = new Map<string, Declaration[]>();
@@ -163,14 +175,16 @@ export class GlslUnit {
 		for (const match of this.clean.matchAll(TOKEN_RE)) {
 			const kind: TokenKind = match[1] ? 'directive' : match[2] ? 'ident' : match[3] ? 'float' : match[4] ? 'int' : 'punct';
 			this.tokens.push({ end: match.index + match[0].length, kind, start: match.index, text: match[0] });
-			const define = kind === 'directive' ? DEFINE_RE.exec(match[0]) : null;
+			const define = kind === 'directive' ? DEFINE_RE.exec(match[0].replace(CONTINUATION_RE, ' ')) : null;
 			if (define) {
+				const params = define[2] ? define[2].slice(1, -1).split(',').map((param) => param.trim()).filter(Boolean) : null;
+				for (const [word] of define[3].matchAll(/[A-Za-z_]\w*/g)) if (!params?.includes(word)) this.macroWords.add(word);
 				this.defines.set(define[1], {
 					name: define[1],
 					nameStart: match.index + match[0].indexOf(define[1], match[0].indexOf('define') + 6),
-					params: define[2] ? define[2].slice(1, -1).split(',').map((param) => param.trim()).filter(Boolean) : null,
+					params,
 					tokenIndex: this.tokens.length - 1,
-					value: define[3].replace(/\\\n/g, ' ').replace(/\s+/g, ' ').trim(),
+					value: define[3].replace(/\s+/g, ' ').trim(),
 				});
 			}
 		}
@@ -283,20 +297,48 @@ export class GlslUnit {
 	}
 
 	isStatementStart(index: number): boolean {
-		const previous = this.tokens[index - 1];
-		if (!previous || previous.kind === 'directive' || previous.text === ';' || previous.text === '{' || previous.text === '}' || previous.text === 'else') return true;
-		if (previous.text === ')') {
-			const keyword = this.text(this.match[index - 1] - 1);
-			return keyword === 'if' || keyword === 'while' || keyword === 'for';
-		}
-		if (previous.text === ':') return this.text(index - 2) === 'default' || this.text(index - 3) === 'case';
-		return previous.text === '(' && this.text(index - 2) === 'for';
+		const at = this.previousCode(index);
+		const previous = this.tokens[at];
+		if (!previous || previous.text === ';' || previous.text === '{' || previous.text === '}' || previous.text === 'else' || this.isControlHeader(at)) return true;
+		if (previous.text === ':') return this.text(at - 1) === 'default' || this.text(at - 2) === 'case';
+		if (previous.text === '(') return this.text(at - 1) === 'for';
+		/** Across a directive, two operands in a row are two statements (a macro call without `;`), an operator on either side goes on. */
+		return at < index - 1 && previous.text !== 'return' && (previous.kind !== 'punct' || previous.text === ')' || previous.text === ']') && this.tokens[index].kind !== 'punct';
 	}
 
 	/** True when the statement starting at `index` is the unbraced body of `if`, `else`, `for` or `while`, removing it would leave the keyword dangling. */
 	isControlBody(index: number): boolean {
-		const previous = this.tokens[index - 1];
-		return previous?.text === 'else' || (previous?.text === ')' && this.isStatementStart(index));
+		const at = this.previousCode(index);
+		return this.text(at) === 'else' || this.isControlHeader(at);
+	}
+
+	/** Closest token before `index` that isn't a preprocessor line, -1 when there is none. */
+	private previousCode(index: number): number {
+		let i = index - 1;
+		while (this.tokens[i]?.kind === 'directive') i--;
+		return i;
+	}
+
+	/** Token `index` is the `)` closing the header of an `if`, `for` or `while`. */
+	private isControlHeader(index: number): boolean {
+		return this.text(index) === ')' && /^(?:if|for|while)$/.test(this.text(this.match[index] - 1));
+	}
+
+	/** Last token of the statement starting at `index`, nested bodies included, -1 when the code doesn't say. */
+	private compoundEnd(index: number): number {
+		let i = index;
+		while (this.tokens[i]?.kind === 'directive') i++;
+		const keyword = this.text(i);
+		if (keyword === '{') return this.match[i];
+		if (keyword === 'do') {
+			const end = this.compoundEnd(i + 1);
+			return end < 0 ? -1 : this.statementEnd(end + 1);
+		}
+		if (!/^(?:if|for|while|switch)$/.test(keyword)) return this.statementEnd(i);
+		/** Half-typed, `if` can be followed by the `}` of its block, whose match is behind. */
+		const close = this.text(i + 1) === '(' ? this.match[i + 1] : -1;
+		const end = close < 0 ? -1 : this.compoundEnd(close + 1);
+		return keyword === 'if' && end >= 0 && this.text(end + 1) === 'else' ? this.compoundEnd(end + 2) : end;
 	}
 
 	isUnary(index: number): boolean {
@@ -421,7 +463,9 @@ export class GlslUnit {
 					continue;
 				}
 			}
-			const end = this.parseDeclaration(i, fn, blockEnds.at(-1) ?? this.tokens.length);
+			/** A `for` variable is gone after its loop, braced or not. */
+			const loopEnd = this.text(i - 2) === 'for' && this.text(i - 1) === '(' ? this.compoundEnd(i - 2) : -1;
+			const end = this.parseDeclaration(i, fn, loopEnd >= 0 ? loopEnd : blockEnds.at(-1) ?? this.tokens.length);
 			if (end > i) i = end;
 		}
 	}
@@ -569,9 +613,10 @@ export class GlslUnit {
 	resolveDeclaration(name: string, index: number): Declaration | null {
 		let best: Declaration | null = null;
 		for (const declaration of this.declarationsByName.get(name) ?? []) {
+			/** A name is visible after its initializer, `float p = p * 2.0;` reads the outer `p`. */
 			const visible = declaration.kind === 'param'
 				? index > declaration.fn!.paramsOpen && index < declaration.scopeEnd
-				: declaration.nameIndex <= index && index <= declaration.scopeEnd;
+				: index === declaration.nameIndex || (index >= declaration.declaratorEnd && index <= declaration.scopeEnd);
 			if (visible && (!best || declaration.nameIndex > best.nameIndex)) best = declaration;
 		}
 		if (best) return best;
@@ -596,22 +641,34 @@ export class GlslUnit {
 		if (user.length > 0) return user.every(({ fn }) => fn.returnType === user[0].fn.returnType) ? user[0].fn.returnType : null;
 		const overloads = builtinDocs(this.es3)[name]?.signature.split('\n') ?? [];
 		const returned = overloads.map((overload) => overload.slice(0, overload.indexOf(' ')));
-		if (new Set(returned).size <= 1) return returned[0] ?? null;
-		const [argument] = this.callArgs(open);
-		const type = argument ? this.expressionType(argument) : null;
-		if (type === null) return null;
-		const found = returned[overloads.findIndex((overload) => acceptsType(overloadParamTypes(overload)[0], type))] ?? null;
-		return found === 'vec4' && /^[iu]sampler/.test(type) ? `${type[0]}vec4` : found;
+		const single = new Set(returned).size <= 1;
+		/** `vec4` waits for the arguments too, integer samplers read an `ivec4` or a `uvec4`. */
+		if (single && !/^(?:vec4$|gen|bvecN|mat)/.test(returned[0] ?? '')) return returned[0] ?? null;
+		const types = this.callArgs(open).map((range) => this.expressionType(range));
+		const [first] = types;
+		/** When overloads return different types, the first argument picks one. */
+		const index = single ? 0 : first ? overloads.findIndex((overload) => acceptsType(overloadParamTypes(overload)[0], first)) : -1;
+		const found = returned[index];
+		if (!found) return null;
+		if (found === 'vec4' && first && /^[iu]sampler/.test(first)) return `${first[0]}vec4`;
+		if (found.startsWith('mat')) return first && /^mat[234]$/.test(first) ? first : null;
+		const prefix = GENERIC_PREFIXES[found];
+		if (prefix === undefined) return found;
+		const params = overloadParamTypes(overloads[index]);
+		/** Scalars broadcast to vectors: any vector sizes the result, only known scalars everywhere make it a scalar. */
+		const generic = types.filter((_, i) => params[i] in GENERIC_TYPES);
+		const size = generic.map((type) => /vec([234])$/.exec(type ?? '')?.[1]).find(Boolean);
+		if (size) return `${prefix}vec${size}`;
+		return generic.every((type) => type !== null) ? SCALARS[prefix] : null;
 	}
 
 	memberType(type: string | null, member: string): string | null {
 		if (!type) return null;
 		const struct = this.findStruct(type);
 		if (struct) return struct.fields.get(member)?.type ?? null;
-		const vector = /^([ibu]?)vec([234])$/.exec(type) ?? (type === 'genType' ? ['', '', '4'] : null);
+		const vector = /^([ibu]?)vec([234])$/.exec(type);
 		if (!vector || member.length > 4 || !SWIZZLE_SETS.some((set) => [...member].every((char) => set.slice(0, Number(vector[2])).includes(char)))) return null;
-		const scalar = { b: 'bool', i: 'int', u: 'uint' }[vector[1]] ?? 'float';
-		return member.length === 1 ? scalar : `${vector[1]}vec${member.length}`;
+		return member.length === 1 ? SCALARS[vector[1]] : `${vector[1]}vec${member.length}`;
 	}
 
 	/** Type of the operand ending at token `index`. */
@@ -622,6 +679,8 @@ export class GlslUnit {
 		if (token.kind === 'int') return /[uU]$/.test(token.text) ? 'uint' : 'int';
 		if (token.text === ')') {
 			const callee = this.tokens[this.match[index] - 1];
+			/** `.length()` is the only method of GLSL, it returns an int. */
+			if (this.text(this.match[index] - 2) === '.') return callee.text === 'length' ? 'int' : null;
 			return callee?.kind === 'ident' && !STATEMENT_KEYWORDS.has(callee.text) ? this.callType(callee.text, this.match[index]) : null;
 		}
 		if (token.kind !== 'ident') return null;
@@ -760,16 +819,4 @@ export class GlslUnit {
 		}
 		return true;
 	}
-}
-
-const modelUnits = new WeakMap<editor.ITextModel, { unit: GlslUnit; version: number }>();
-
-/** One parse per model version, shared by the analysis, hovers, completion and lint. */
-export function modelUnit(model: editor.ITextModel): GlslUnit {
-	const version = model.getVersionId();
-	const cached = modelUnits.get(model);
-	if (cached?.version === version) return cached.unit;
-	const unit = new GlslUnit(model.getValue());
-	modelUnits.set(model, { unit, version });
-	return unit;
 }

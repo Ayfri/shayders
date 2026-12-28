@@ -42,6 +42,13 @@ export interface GlslDiagnostic {
 
 const IDEMPOTENT_FUNCTIONS = new Set(['abs', 'sign', 'floor', 'ceil', 'fract', 'normalize']);
 const FLOAT_PARAM_TYPE_RE = /^(?:genType|float|vecN|vec[234]|matN|mat[234])$/;
+/** `BINARY_PRECEDENCE` with the integer operators: shifts bind looser than `+`, `&`, `^` and `|` looser than `==`. */
+const INTEGER_PRECEDENCE: Readonly<Record<string, number>> = { ...BINARY_PRECEDENCE, '<<': 3.5, '>>': 3.5, '&': 1.75, '^': 1.5, '|': 1.25 };
+/** Same as `BINARY_PRECEDENCE`, a spread brings the prototype back. */
+Object.setPrototypeOf(INTEGER_PRECEDENCE, null);
+const SHIFT_RE = /^(?:<<|>>)$/;
+/** Operators giving the type of their operands, of the left one for a shift. */
+const VALUE_OPERATOR_RE = /^(?:[-+*/%&^|]|<<|>>)$/;
 
 /** WebGL 1 rewrites of GLSL ES 3.00 builtins, `x` is the only argument and must be cheap to repeat when it appears twice. */
 const ES1_FALLBACKS: Readonly<Partial<Record<string, (x: string) => string>>> = {
@@ -68,7 +75,7 @@ const TEXTURE_RENAMES: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 function isFloatFamily(type: string | null): boolean {
-	return type !== null && (type === 'float' || type === 'genType' || /^vec[234]$/.test(type) || /^mat[234]/.test(type));
+	return type !== null && (type === 'float' || /^vec[234]$/.test(type) || /^mat[234]/.test(type));
 }
 
 function formatFloat(value: number): string {
@@ -322,12 +329,20 @@ class GlslLinter {
 				continue;
 			}
 
+			/** A macro reads and writes the locals of whoever expands it. */
+			if ([unit, ...unit.shared].some(({ macroWords }) => macroWords.has(name))) continue;
+
+			/** `#ifdef` branches declare a name twice in one scope, a use counts for each of them. */
+			const variants = unit.declarations.filter((other) => other === declaration
+				|| (other.name === name && other.scopeEnd === declaration.scopeEnd && this.hasConditional(other.nameIndex, declaration.nameIndex)));
 			const reads: number[] = [];
 			const writes: number[] = [];
-			const from = kind === 'param' ? declaration.fn!.bodyOpen : declaration.declaratorEnd;
+			const from = Math.min(...variants.map((variant) => (variant.kind === 'param' ? variant.fn!.bodyOpen : variant.declaratorEnd)));
 			for (let i = from; i < declaration.scopeEnd; i++) {
 				if (unit.tokens[i].kind !== 'ident' || unit.text(i) !== name || unit.text(i - 1) === '.') continue;
-				if (unit.resolveDeclaration(name, i) !== declaration) continue;
+				const resolved = unit.resolveDeclaration(name, i);
+				/** The name in the declaration of another branch is neither a read nor a write. */
+				if (!resolved || !variants.includes(resolved) || i === resolved.nameIndex) continue;
 				(this.isWrite(i) ? writes : reads).push(i);
 			}
 			if (reads.length > 0) continue;
@@ -351,6 +366,11 @@ class GlslLinter {
 		}
 	}
 
+	/** Whether an `#if`, `#else` or `#endif` line sits between tokens `a` and `b`. */
+	private hasConditional(a: number, b: number): boolean {
+		return this.unit.tokens.slice(Math.min(a, b), Math.max(a, b)).some(({ kind, text }) => kind === 'directive' && /^#\s*(?:if|el|endif)/.test(text));
+	}
+
 	/** Identifier at `index` starts a statement that only assigns or increments it (`x = …;`, `x.y += …;`, `x++;`, `++x;`). */
 	private isWrite(index: number): boolean {
 		const { unit } = this;
@@ -363,7 +383,10 @@ class GlslLinter {
 			else break;
 		}
 		const next = unit.text(end);
-		return prefix ? next === ';' || next === ')' : ASSIGN_OPS.has(next) || next === '++' || next === '--';
+		/** `i++<99.` reads `i`: an increment only writes when its value is dropped, as a statement or a `for` increment. */
+		const isDropped = (i: number) => /^[;),]$/.test(unit.text(i));
+		if (prefix) return isDropped(end);
+		return ASSIGN_OPS.has(next) || ((next === '++' || next === '--') && isDropped(end + 1));
 	}
 
 	/** Removes a write-only statement when its right-hand side is free of side effects. */
@@ -477,15 +500,22 @@ class GlslLinter {
 		if (unit.isUnary(before)) before--;
 		const previous = unit.text(before);
 		const next = unit.text(index + 1);
-		/** Shifts are left out, their two operands may have different types. */
-		const isArithmetic = (operator: string) => (BINARY_PRECEDENCE[operator] ?? 0) >= 2 || operator === '&' || operator === '|' || operator === '^';
-		const beside = (isArithmetic(previous) && !unit.isUnary(before) ? scalarOf(unit.typeBefore(before - 1)) : null)
-			?? (isArithmetic(next) ? scalarOf(unit.typeAfter(index + 2).type) : null);
+		const level = (operator: string) => INTEGER_PRECEDENCE[operator] ?? 0;
+		/** Both operands have one type, unlike those of shifts and logical operators. */
+		const isMatching = (operator: string) => level(operator) > 1 && !SHIFT_RE.test(operator);
+		/** An operator constrains the literal only when its operand has the literal's type: the `&` of `h >> 8 & 0xffu` takes the type of `h`. */
+		const fromBefore = isMatching(previous) && !unit.isUnary(before) && (level(next) <= level(previous) || VALUE_OPERATOR_RE.test(next));
+		const fromAfter = isMatching(next) && (level(previous) < level(next) || (VALUE_OPERATOR_RE.test(previous) && !SHIFT_RE.test(previous)));
+		/** `a >> b & 1`: the left operand of `&` has the type of `a`, not of the amount `b`. */
+		const left = level(previous) < INTEGER_PRECEDENCE['>>'] && SHIFT_RE.test(unit.text(before - 2)) ? before - 3 : before - 1;
+		const beside = (fromBefore ? scalarOf(unit.typeBefore(left)) : null) ?? (fromAfter ? scalarOf(unit.typeAfter(index + 2).type) : null);
 		if (beside) return beside;
 		if (ASSIGN_OPS.has(previous) && previous !== '<<=' && previous !== '>>=') {
 			const target = unit.typeBefore(before - 1);
 			const scalar = scalarOf(target);
-			return previous !== '=' || target === scalar ? scalar : null;
+			/** `0 == mode` is a bool whatever the literal: its type only reaches the target through arithmetic, or the bit operators of a uint. */
+			const reaches = /^[;,)]$/.test(next) || (VALUE_OPERATOR_RE.test(next) && (scalar === 'uint' || level(next) >= BINARY_PRECEDENCE['+']));
+			return reaches && (previous !== '=' || target === scalar) ? scalar : null;
 		}
 		if (previous === 'return' && next === ';') {
 			const type = unit.enclosingFunction(index)?.returnType;
@@ -511,7 +541,7 @@ class GlslLinter {
 		});
 		const overloads = (builtinDocs(unit.es3)[name]?.signature.split('\n') ?? [])
 			.map(overloadParamTypes)
-			.filter((params) => params.length >= types.length && types.every((type, position) => type === null || type === 'genType' || acceptsType(params[position], type)));
+			.filter((params) => params.length >= types.length && types.every((type, position) => type === null || acceptsType(params[position], type)));
 		return overloads.length > 0 && overloads.every((params) => FLOAT_PARAM_TYPE_RE.test(params[index]));
 	}
 
@@ -668,7 +698,12 @@ class GlslLinter {
 				if (args.length !== 1) return;
 				const minus = this.singleBinaryMinus(args[0]);
 				if (minus < 0) return;
-				suggest('distance', 'length(a - b) is distance(a, b).', `distance(${unit.slice(args[0].start, minus)}, ${unit.slice(minus + 1, args[0].end)})`, 'Change to distance()', 'hint');
+				const left = { end: minus, start: args[0].start };
+				const right = { end: args[0].end, start: minus + 1 };
+				/** distance() takes two arguments of one type, `a - b` also mixes a vector and a scalar. */
+				const type = unit.expressionType(left);
+				if (type === null || type !== unit.expressionType(right)) return;
+				suggest('distance', 'length(a - b) is distance(a, b).', `distance(${unit.slice(left.start, left.end)}, ${unit.slice(right.start, right.end)})`, 'Change to distance()', 'hint');
 				return;
 			}
 			case 'min':
@@ -680,10 +715,17 @@ class GlslLinter {
 				if (position < 0) return;
 				const innerArgs = unit.callArgs(nested[position] + 1);
 				if (innerArgs.length !== 2) return;
-				const outer = argText(1 - position);
-				const [x, bound] = innerArgs.map(({ end, start }) => unit.slice(start, end));
+				const [value, bound] = innerArgs;
+				const outer = args[1 - position];
 				const [low, high] = name === 'min' ? [bound, outer] : [outer, bound];
-				suggest('clamp', `${name}(${inner}(x, a), b) is clamp(x, a, b).`, `clamp(${x}, ${low}, ${high})`, 'Change to clamp()', 'hint');
+				/** Only two literals say which bound is the lower one, clamp() is garbage with them the wrong way around. */
+				const [lowValue, highValue] = [unit.literalValue(low), unit.literalValue(high)];
+				if (lowValue === null || highValue === null || lowValue > highValue) return;
+				const types = [value, low, high].map((range) => unit.expressionType(range));
+				const overloads = builtinDocs(unit.es3).clamp.signature.split('\n').map(overloadParamTypes);
+				if (!overloads.some((params) => types.every((type, i) => type !== null && acceptsType(params[i], type)))) return;
+				const [x, minimum, maximum] = [value, low, high].map(({ end, start }) => unit.slice(start, end));
+				suggest('clamp', `${name}(${inner}(x, a), b) is clamp(x, a, b).`, `clamp(${x}, ${minimum}, ${maximum})`, 'Change to clamp()', 'hint');
 				return;
 			}
 			case 'mod': {
@@ -768,7 +810,7 @@ class GlslLinter {
 			}
 			return;
 		}
-		if (!vector) return;
+		if (!vector || args.length === 0) return;
 		const size = Number(vector[2]);
 
 		const shapes = args.map(({ end, start }) => unit.shape(start, end));

@@ -118,3 +118,6 @@ export const PREDEFINED_MACRO_DOCS: Readonly<Record<string, string>> = {
 	GL_ES: 'Defined to 1 in every GLSL ES shader.',
 	GL_FRAGMENT_PRECISION_HIGH: 'Defined to 1 when fragment shaders support `highp`.',
 };
+
+/** These are looked up with words typed in the shader: without a prototype, `constructor` and `toString` have no documentation. */
+for (const table of [KEYWORD_DOCS, ES3_KEYWORD_DOCS, PREPROCESSOR_DOCS, ES3_PREPROCESSOR_DOCS, PREDEFINED_MACRO_DOCS]) Object.setPrototypeOf(table, null);

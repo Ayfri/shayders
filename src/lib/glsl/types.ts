@@ -148,6 +148,9 @@ export const TYPE_DOCS: Record<string, GlslTypeDoc> = {
 	usampler2DArray: { description: `Handle to a stack of 2D textures of unsigned integers. ${NO_TEXTURE}`, es3Only: true, struct: 'usampler2DArray' },
 };
 
+/** Looked up with words typed in the shader: without a prototype, `constructor` and `toString` are not types. */
+Object.setPrototypeOf(TYPE_DOCS, null);
+
 export const GLSL_TYPES = Object.keys(TYPE_DOCS);
 
 // Swizzle generation
