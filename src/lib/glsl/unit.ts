@@ -118,7 +118,7 @@ Object.setPrototypeOf(GENERIC_TYPES, null);
 /** Vector prefix of the generic return types sized after the arguments. */
 const GENERIC_PREFIXES: Readonly<Partial<Record<string, string>>> = { bvecN: 'b', genBType: 'b', genIType: 'i', genType: '', genUType: 'u' };
 /** Scalar type of each vector prefix. */
-const SCALARS: Readonly<Record<string, string>> = { '': 'float', b: 'bool', i: 'int', u: 'uint' };
+export const SCALARS: Readonly<Record<string, string>> = { '': 'float', b: 'bool', i: 'int', u: 'uint' };
 
 /** Whether a built-in parameter documented as `param` takes a value of `type`: `genType` takes `vec3`, `sampler2D` takes `usampler2D` too. */
 export function acceptsType(param: string, type: string): boolean {
@@ -136,12 +136,15 @@ export function stripComments(source: string): string {
 	return source.replace(COMMENT_RE, (comment) => comment.replace(/[^\n]/g, ' '));
 }
 
-/** Comment markers removed, lines joined with a markdown line break. */
-function commentText(comments: string[]): string | null {
+/** Markdown of a doc comment: no comment markers, a break at each line, `@param` tags laid out like the parameters of the built-ins. */
+export function commentText(comments: string[]): string | null {
 	const lines = comments
 		.flatMap((comment) => comment.replace(/^\/\*\*?|\*\/$/g, '').replace(/^\/\/\/?/, '').split('\n'))
 		.map((line) => line.replace(/^\s*\*?\s?/, '').trimEnd());
-	const text = lines.join('\n').trim();
+	const text = lines.join('\n').trim()
+		.replace(/^@param\b/m, '**Parameters**\n@param')
+		.replace(/^@param\s+(\w+)[\s:-]*/gm, '`$1`: ')
+		.replace(/^@returns?\s+/gm, '**Returns** ');
 	return text ? text.replace(/\n/g, '  \n') : null;
 }
 

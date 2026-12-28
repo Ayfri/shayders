@@ -54,7 +54,8 @@ export const language = {
 
 	constants: ['true', 'false'],
 
-	types: GLSL_TYPES,
+	/** The generic ones only exist in the signatures of the docs. */
+	types: [...GLSL_TYPES, 'genBType', 'genIType', 'genType', 'genUType', 'bvecN', 'ivecN', 'matN', 'uvecN', 'vecN'],
 
 	builtins: Object.keys(builtinDocs(true)),
 

@@ -6,11 +6,10 @@ import { documentOf, type GlslFunction, type GlslVariable, variableOf } from '#l
 import { registerCodeActions } from '#lib/glsl/code-actions.js';
 import { type ColorPreviewListener, registerColorProvider } from '#lib/glsl/color-provider.js';
 import { registerSemanticTokens } from '#lib/glsl/semantic-tokens.js';
-import { acceptsType, GlslUnit, overloadParamTypes, type Range, STATEMENT_KEYWORDS, stripComments } from '#lib/glsl/unit.js';
+import { acceptsType, GlslUnit, overloadParamTypes, type Range, SCALARS, STATEMENT_KEYWORDS, stripComments } from '#lib/glsl/unit.js';
 import { enclosingCall, modelOf, modelUnit } from '#lib/glsl/workspace.js';
 
 const DISPOSABLES_KEY = '__glslProviderDisposables';
-const ACTIVE_EDITOR_KEY = '__glslActiveEditor';
 const GOTO_POSITION_COMMAND_ID = '__glslGotoPosition';
 
 export function registerGlslProviders(monaco: typeof Monaco, onColorPreview?: ColorPreviewListener): void {
@@ -113,11 +112,10 @@ interface Overload {
 	params: { type: string; name: string }[];
 }
 
-interface BuiltinOverload {
+interface BuiltinOverload extends Overload {
 	raw: string;
 	returnType: string;
 	functionName: string;
-	params: { raw: string; type: string; name: string }[];
 }
 
 /**
@@ -168,77 +166,28 @@ function parameterNames(unit: GlslUnit, name: string, args: Range[]): string[] {
 	return fitting[0]?.params.map((param, index) => (fitting.every((overload) => overload.params[index].name === param.name) ? param.name : '')) ?? [];
 }
 
-interface TypeConstructorOverload {
-	raw: string;
-	params: { type: string; name: string }[];
-}
-
 /** Markdown link running the editor's goto command, `uri` switches to another buffer first. */
 function buildGotoPositionLink(line: number, column: number, label: string, uri?: string): string {
 	const args = encodeURIComponent(JSON.stringify([{ column, lineNumber: line, uri }]));
 	return `[${label}](command:${GOTO_POSITION_COMMAND_ID}?${args})`;
 }
 
-function buildTypeConstructorOverloads(typeName: string): TypeConstructorOverload[] | null {
-	const scalarConstructors: Record<string, string[]> = {
-		float: ['float(float x)', 'float(int x)', 'float(uint x)', 'float(bool x)'],
-		int:   ['int(int x)', 'int(float x)', 'int(uint x)', 'int(bool x)'],
-		uint:  ['uint(uint x)', 'uint(float x)', 'uint(int x)', 'uint(bool x)'],
-		bool:  ['bool(bool x)', 'bool(float x)', 'bool(int x)', 'bool(uint x)'],
-	};
-	const scalar = scalarConstructors[typeName];
-	if (scalar) {
-		return scalar.map((raw) => ({
-			raw,
-			params: raw.slice(raw.indexOf('(') + 1, raw.lastIndexOf(')')).split(',').map((part) => {
-				const tokens = part.trim().split(/\s+/).filter(Boolean);
-				return {
-					type: tokens.slice(0, -1).join(' '),
-					name: tokens[tokens.length - 1] ?? '',
-				};
-			}),
-		}));
-	}
-
-	const vecMatch = typeName.match(/^([biu]?vec)(\d)$/);
-	if (!vecMatch) return null;
-
-	const prefix = vecMatch[1];
-	const size = parseInt(vecMatch[2], 10);
-	const scalarType = prefix === 'ivec' ? 'int' : prefix === 'uvec' ? 'uint' : prefix === 'bvec' ? 'bool' : 'float';
-	const overloads = new Map<string, TypeConstructorOverload>();
-
-	const addOverload = (params: { type: string; name: string }[]): void => {
-		const raw = `${typeName}(${params.map((param) => `${param.type} ${param.name}`).join(', ')})`;
-		/** Keyed by parameter types, the single-part partition repeats the copy constructor under another parameter name. */
-		const key = params.map((param) => param.type).join(',');
-		if (!overloads.has(key)) overloads.set(key, { raw, params });
-	};
-
-	addOverload([{ type: scalarType, name: 'x' }]);
-	addOverload([{ type: typeName, name: 'v' }]);
-
-	const buildPartitions = (remaining: number, current: number[]): void => {
-		if (remaining === 0) {
-			const params = current.map((part, index) => ({
-				type: part === 1 ? scalarType : `${prefix}${part}`,
-				name: String.fromCharCode(97 + index),
-			}));
-			addOverload(params);
-			return;
-		}
-
-		for (let part = 1; part <= remaining; part++) {
-			current.push(part);
-			buildPartitions(remaining - part, current);
-			current.pop();
-		}
-	};
-
-	buildPartitions(size, []);
-	return [...overloads.values()];
+interface Constructor extends Overload {
+	raw: string;
 }
 
+/** Ways to convert a number or build a vector: `vec3` takes `(float value)`, `(float x, float y, float z)`, `(vec2 xy, float z)`… */
+function constructorsOf(name: string, es3: boolean): Constructor[] {
+	const partitions = (prefix: string, size: number, from: number): Overload['params'][] => (from === size ? [[]] : Array.from({ length: size - from }, (_, extra) => extra + 1).flatMap((length) => (
+		partitions(prefix, size, from + length).map((rest) => [{ name: 'xyzw'.slice(from, from + length), type: length === 1 ? SCALARS[prefix] : `${prefix}vec${length}` }, ...rest])
+	)));
+	const scalars = Object.values(SCALARS);
+	const vector = /^([biu]?)vec([234])$/.exec(name);
+	const lists = vector
+		? [[{ name: 'value', type: SCALARS[vector[1]] }], ...partitions(vector[1], Number(vector[2]), 0)]
+		: scalars.includes(name) ? scalars.filter((type) => type !== name && (es3 || type !== 'uint')).map((type) => [{ name: 'value', type }]) : [];
+	return lists.map((params) => ({ params, raw: `${name}(${params.map((param) => `${param.type} ${param.name}`).join(', ')})` }));
+}
 
 function parseBuiltinOverloads(signature: string): BuiltinOverload[] {
 	return signature
@@ -256,7 +205,7 @@ function parseBuiltinOverloads(signature: string): BuiltinOverload[] {
 					const tokens = trimmed.split(/\s+/).filter(Boolean);
 					const name = tokens[tokens.length - 1] ?? '';
 					const type = tokens.slice(0, -1).join(' ');
-					return { raw: trimmed, type, name };
+					return { type, name };
 				})
 				: [];
 
@@ -285,77 +234,15 @@ function chainStart(unit: GlslUnit, index: number): number {
 	return unit.text(index - 1) === '.' ? chainStart(unit, index - 2) : index;
 }
 
-function isStandaloneCodeEditor(value: unknown): value is Monaco.editor.IStandaloneCodeEditor {
-	if (!value || typeof value !== 'object') return false;
-	const candidate = value as {
-		getModel?: unknown;
-		getPosition?: unknown;
-	};
-	return typeof candidate.getModel === 'function' && typeof candidate.getPosition === 'function';
-}
-
-function getActiveCursorPositionForModel(
-	model: Monaco.editor.ITextModel,
-	fallback: Monaco.Position,
-): Monaco.Position {
-	const activeEditor = (globalThis as Record<string, unknown>)[ACTIVE_EDITOR_KEY];
-	if (!isStandaloneCodeEditor(activeEditor)) return fallback;
-
-	const activeModel = activeEditor.getModel();
-	const activePosition = activeEditor.getPosition();
-	if (!activeModel || !activePosition) return fallback;
-	if (activeModel.uri.toString() !== model.uri.toString()) return fallback;
-	return activePosition;
-}
-
-const PARAMETER_FALLBACK_DOCS: Record<string, string> = {
-	a: 'Interpolation or selector factor.',
-	bias: 'Optional LOD bias added to the sampling level.',
-	coord: 'Normalized texture coordinates/direction used for lookup.',
-	edge: 'Threshold value.',
-	edge0: 'Lower edge of the interpolation range.',
-	edge1: 'Upper edge of the interpolation range.',
-	eta: 'Ratio of refractive indices (n₁ / n₂).',
-	I: 'Incident vector.',
-	N: 'Surface normal vector.',
-	Nref: 'Reference normal used for orientation tests.',
-	maxVal: 'Upper bound.',
-	minVal: 'Lower bound.',
-	p0: 'First point/vector.',
-	p1: 'Second point/vector.',
-	sampler: 'Sampler bound to the source texture.',
-	x: 'Input value.',
-	y: 'Second input value.',
-};
-
 function formatGlslCodeBlock(lines: string[]): string {
 	return ['```glsl', ...lines, '```'].join('\n');
 }
 
-function expandAbstractType(typeText: string, genericDim: number, n: number, m: number): string {
-	const vectorSuffix = genericDim === 1 ? '' : String(genericDim);
-	const genericReplacements: Array<[RegExp, string]> = [
-		[/\bgenIType\b/g, genericDim === 1 ? 'int' : `ivec${vectorSuffix}`],
-		[/\bgenUType\b/g, genericDim === 1 ? 'uint' : `uvec${vectorSuffix}`],
-		[/\bgenBType\b/g, genericDim === 1 ? 'bool' : `bvec${vectorSuffix}`],
-		[/\bgenType\b/g, genericDim === 1 ? 'float' : `vec${vectorSuffix}`],
-	];
-
-	const shapeReplacements: Array<[RegExp, string]> = [
-		[/\bmatMxN\b/g, `mat${m}x${n}`],
-		[/\bmatNxM\b/g, `mat${n}x${m}`],
-		[/\bmatN\b/g, `mat${n}`],
-		[/\bbvecN\b/g, `bvec${n}`],
-		[/\bivecN\b/g, `ivec${n}`],
-		[/\buvecN\b/g, `uvec${n}`],
-		[/\bvecM\b/g, `vec${m}`],
-		[/\bvecN\b/g, `vec${n}`],
-	];
-
-	let expanded = typeText;
-	for (const [pattern, replacement] of genericReplacements) expanded = expanded.replace(pattern, replacement);
-	for (const [pattern, replacement] of shapeReplacements) expanded = expanded.replace(pattern, replacement);
-	return expanded;
+/** Gives a generic type the size of the call's arguments: `genType` is `vec3` for 3, `float` for 1. */
+function concreteType(type: string, size: number): string {
+	return type
+		.replace(/\bgen([BIU]?)Type\b/, (_, family: string) => (size === 1 ? SCALARS[family.toLowerCase()] : `${family.toLowerCase()}vec${size}`))
+		.replace(/(?<=\b(?:[biu]?vec|mat))N\b/, String(size));
 }
 
 // Completion range: start = word start, end = end of full word at position (for mid-word replace)
@@ -440,16 +327,15 @@ function registerCompletion(monaco: typeof Monaco): Monaco.IDisposable {
 
 			// Types and keywords are always shown (they define structure / constructors)
 			for (const t of GLSL_TYPES) {
-				const td = TYPE_DOCS[t];
+				const { description, es3Only } = TYPE_DOCS[t];
 				suggestions.push({
 					label:         t,
 					kind:          CIK.TypeParameter,
 					insertText:    t,
-					detail:        td?.description ?? '',
-					documentation: td?.struct ? { value: `\`\`\`glsl\n${td.struct}\n\`\`\`` } : undefined,
+					documentation: { value: description },
 					/** Struck through and sorted last like the built-ins the GLSL version doesn't have. */
-					tags:          td.es3Only && !es3 ? [monaco.languages.CompletionItemTag.Deprecated] : undefined,
-					sortText:      td.es3Only && !es3 ? `~${t}` : undefined,
+					tags:          es3Only && !es3 ? [monaco.languages.CompletionItemTag.Deprecated] : undefined,
+					sortText:      es3Only && !es3 ? `~${t}` : undefined,
 					range,
 				});
 			}
@@ -550,71 +436,80 @@ function hoverBody(...parts: (string | null | undefined | false)[]): string {
 }
 
 /** Replaces the generic types of a builtin overload with the ones the call arguments resolved to: `mix(a, b, 0.5)` with `vec3` arguments shows `vec3 mix(vec3 x, vec3 y, float a)`. */
-function concreteOverload(overload: BuiltinOverload, inferred: (string | null)[]): string | null {
+function concreteSignature(overload: BuiltinOverload, inferred: (string | null)[]): string {
 	const generic = overload.params.findIndex((param, index) => /\b(?:gen[IBU]?Type|[ibu]?vecN|matN)\b/.test(param.type) && inferred[index] && /^(?:float|u?int|bool|[ibu]?vec[234]|mat[234])$/.test(inferred[index]!));
-	if (generic < 0) return null;
+	if (generic < 0) return overload.raw;
 	const size = Number(/\d/.exec(inferred[generic]!)?.[0] ?? 1);
-	const concrete = (type: string) => expandAbstractType(type, size, size, size);
-	return `${concrete(overload.returnType)} ${overload.functionName}(${overload.params.map((param) => `${concrete(param.type)} ${param.name}`).join(', ')})`;
+	return `${concreteType(overload.returnType, size)} ${overload.functionName}(${overload.params.map((param) => `${concreteType(param.type, size)} ${param.name}`).join(', ')})`;
 }
 
-/** `index` is the token of the hovered name, `cursor` the offset of the editor cursor in the unit. */
-function builtinHover(builtin: GlslDoc, unit: GlslUnit, index: number, cursor: number): HoverSections {
-	const overloads = parseBuiltinOverloads(builtin.signature);
-	const unavailable = builtin.unavailable && `⚠️ **Not available in this shader.** ${builtin.unavailable}`;
-	if (overloads.length === 0) return [formatGlslCodeBlock([`${builtin.signature};`]), hoverBody(unavailable, builtin.description, builtin.details), ...(builtin.examples ? ['**Examples**', formatGlslCodeBlock(builtin.examples)] : [])];
+const GENERIC_TYPE_RE = /\b(?:gen[BIU]?Type|(?:[biu]?vec|mat)N)\b/g;
 
-	const open = index + 1;
-	const called = unit.text(open) === '(' && unit.match[open] > open;
-	const args = called ? unit.callArgs(open) : [];
-	const types = args.map((arg) => unit.expressionType(arg));
-	const selected = fittingOverloads(overloads.filter((overload) => overload.params.length >= args.length), types)[0] ?? overloads[0];
-	const concrete = concreteOverload(selected, types);
-	/** `end` is the `,` or `)` after an argument. */
-	const activeArg = called && cursor > unit.tokens[open].start ? args.findIndex(({ end }) => cursor <= unit.tokens[end].start) : -1;
-
-	/** Every overload with its generic types spelled out, the selected one first and the line matching the call marked with an arrow. */
-	const ordered = [selected, ...overloads.filter((overload) => overload !== selected)];
-	const signatures = [...new Set(ordered.flatMap(expandBuiltinOverload))];
-	const marked = called ? (concrete && signatures.includes(concrete) ? concrete : signatures[0]) : null;
-
-	return [
-		formatGlslCodeBlock(signatures.map((signature) => (signature === marked ? `→ ${signature}` : signature))),
-		...[
-			unavailable,
-			builtin.extension && `🧩 Needs \`#extension ${builtin.extension} : enable\` at the top of the shader.`,
-			formatBuiltinParameterDocs(builtin, selected, activeArg),
-			builtin.returns && `**Returns**  \n${builtin.returns}`,
-			hoverBody(builtin.description, builtin.details),
-			...(builtin.examples ? ['**Examples**', formatGlslCodeBlock(builtin.examples)] : []),
-		].filter((section): section is string => Boolean(section)),
-	];
+/** Types a generic name stands for: `genBType` gives `bool`, `bvec2`, `bvec3` and `bvec4`. */
+function genericTypes(name: string): string[] {
+	return (name.endsWith('N') ? [2, 3, 4] : [1, 2, 3, 4]).map((size) => concreteType(name, size));
 }
 
-function expandBuiltinOverload(overload: BuiltinOverload): string[] {
-	const generic = /\bgen[IBU]?Type\b/.test(overload.raw);
-	const hasN = /\b(?:[iub]?vecN|matN|matNxM|matMxN)\b/.test(overload.raw);
-	const hasM = /\b(?:vecM|matNxM|matMxN)\b/.test(overload.raw);
-	const variants = new Set<string>();
-	for (const dimension of generic ? [1, 2, 3, 4] : [2]) {
-		for (const n of hasN ? [2, 3, 4] : [2]) {
-			for (const m of hasM ? [2, 3, 4] : [2]) {
-				const expand = (type: string) => expandAbstractType(type, dimension, n, m);
-				variants.add(`${expand(overload.returnType)} ${overload.functionName}(${overload.params.map((param) => `${expand(param.type)} ${param.name}`).join(', ')})`);
-			}
+/** Signatures of a built-in, the called one with its real types. Generic types are explained on the right, once each: `// float, vec2 to vec4`. */
+function builtinLabels(overloads: BuiltinOverload[], called: BuiltinOverload | undefined, types: (string | null)[]): string[] {
+	const explained = new Set<string>();
+	return overloads.map((overload) => {
+		const label = overload === called ? concreteSignature(called, types) : overload.raw;
+		if (label !== overload.raw) {
+			if (overloads.length > 1) return label;
+			const [generic] = overload.params.flatMap(({ type }) => type.match(GENERIC_TYPE_RE) ?? []);
+			return `${label}  // or ${genericTypes(generic).filter((type) => !new RegExp(`\\b${type}\\b`).test(label)).join(', ')}`;
 		}
-	}
-	return [...variants];
+		const generics = new Set(overload.raw.match(GENERIC_TYPE_RE));
+		const notes = [...generics.difference(explained)].map((name) => {
+			const names = genericTypes(name);
+			return `${generics.size > 1 ? `${name}: ` : ''}${names.length > 3 ? `${names[0]}, ` : ''}${names.at(-3)} to ${names.at(-1)}`;
+		});
+		for (const name of generics) explained.add(name);
+		return notes.length > 0 ? `${label}  // ${notes.join('; ')}` : label;
+	});
 }
 
-/** Parameter list of the overload, the argument under the cursor marked with an arrow. */
-function formatBuiltinParameterDocs(builtin: GlslDoc, overload: BuiltinOverload, activeParamIndex: number): string | null {
-	if (overload.params.length === 0) return null;
-	const lines = overload.params.map((param, index) => {
-		const detail = builtin.params?.[param.name] ?? PARAMETER_FALLBACK_DOCS[param.name];
-		return `${activeParamIndex === index ? '**→** ' : '- '}\`${param.name}\` (\`${param.type}\`)${detail ? `: ${detail}` : ''}`;
-	});
-	return ['**Parameters**', ...lines].join('  \n');
+/** Signatures a hover opens with. More would push the explanation below the 250 px Monaco shows without scrolling. */
+const LISTED_SIGNATURES = 6;
+
+/** Ways to call a function, `→` marks the one at `used`, -1 when the call doesn't tell. A long list opens the hover with the lines around it and closes it with all of them. */
+export function signatureList(signatures: string[], used: number, codeBlock: (lines: string[]) => string): { all: string[]; first: string } {
+	const lines = used < 0 || signatures.length === 1 ? signatures : signatures.map((signature, index) => `${index === used ? '→' : ' '} ${signature}`);
+	const start = Math.max(0, Math.min(used - 2, lines.length - LISTED_SIGNATURES));
+	return {
+		all: lines.length > LISTED_SIGNATURES ? [`**All ${lines.length} signatures**\n${codeBlock(lines)}`] : [],
+		first: codeBlock(lines.slice(start, start + LISTED_SIGNATURES)),
+	};
+}
+
+/** Argument types of the call to the name at token `index`, empty when it isn't called. */
+function argumentTypes(unit: GlslUnit, index: number): (string | null)[] {
+	return unit.text(index + 1) === '(' ? unit.callArgs(index + 1).map((arg) => unit.expressionType(arg)) : [];
+}
+
+/** `index` is the token of the hovered name. */
+function builtinHover(builtin: GlslDoc, unit: GlslUnit, index: number): HoverSections {
+	const notes = [
+		builtin.unavailable && `⚠️ **Not available in this shader.** ${builtin.unavailable}`,
+		builtin.extension && `🧩 Needs \`#extension ${builtin.extension} : enable\` at the top of the shader.`,
+		builtin.description,
+		builtin.details,
+	];
+	const example = builtin.examples ? [`**Example**\n${formatGlslCodeBlock(builtin.examples)}`] : [];
+	const overloads = parseBuiltinOverloads(builtin.signature);
+	if (overloads.length === 0) return [formatGlslCodeBlock([`${builtin.signature};`]), hoverBody(...notes), ...example];
+
+	const types = argumentTypes(unit, index);
+	const called = types.length > 0 ? fittingOverloads(overloads.filter(({ params }) => params.length === types.length), types)[0] : undefined;
+	const signatures = signatureList(builtinLabels(overloads, called, types), called ? overloads.indexOf(called) : -1, formatGlslCodeBlock);
+	const names = [...new Set((called ? [called] : overloads).flatMap(({ params }) => params.map(({ name }) => name)))].filter((name) => builtin.params?.[name]);
+	return [
+		signatures.first,
+		hoverBody(...notes, names.length > 0 && ['**Parameters**', ...names.map((name) => `\`${name}\`: ${builtin.params![name]}`)].join('  \n')),
+		...example,
+		...signatures.all,
+	];
 }
 
 /** Number of components and scalar family of a constructor argument type, `vec3` → 3. */
@@ -624,43 +519,35 @@ function componentCount(type: string): number | null {
 	return size ? Number(size) : null;
 }
 
-/**
- * Constructor overload matching the argument types of the call named by token `index`, constructors convert between float, int and bool so
- * only the component counts must line up. An argument of unknown type matches anything, the overload with the fewest unknowns wins.
- */
-function activeConstructorIndex(unit: GlslUnit, index: number, name: string): number | null {
-	if (unit.text(index + 1) !== '(') return null;
-	const argTypes = unit.callArgs(index + 1).map((range) => unit.expressionType(range));
-	let best: { index: number; unknowns: number } | null = null;
-	buildTypeConstructorOverloads(name)?.forEach((overload, overloadIndex) => {
-		if (overload.params.length !== argTypes.length) return;
-		let unknowns = 0;
-		for (const [argIndex, param] of overload.params.entries()) {
-			const argType = argTypes[argIndex];
-			if (argType === null || componentCount(argType) === null) unknowns++;
-			else if (componentCount(argType) !== componentCount(param.type)) return;
-		}
-		if (!best || unknowns < best.unknowns) best = { index: overloadIndex, unknowns };
-	});
-	return (best as { index: number } | null)?.index ?? null;
+/** Constructor a call with arguments of these types uses. Numbers convert, so only the component counts must line up, a known type of the same name wins. */
+function calledConstructor<T extends Overload>(constructors: T[], types: (string | null)[]): T | undefined {
+	const counts = types.map((type) => type && componentCount(type));
+	const fitting = constructors.filter(({ params }) => params.every(({ type }, position) => !counts[position] || counts[position] === componentCount(type)));
+	return fitting.find(({ params }) => params.every(({ type }, position) => type === types[position])) ?? fitting[0];
 }
 
 function typeHover(name: string, typeDoc: GlslTypeDoc, es3: boolean, unit: GlslUnit, index: number): HoverSections {
-	const activeConstructor = activeConstructorIndex(unit, index, name);
-	/** The matched constructor goes first, long lists (vec4 has 10) would push it below the hover's scroll limit. */
-	const constructors = buildTypeConstructorOverloads(name)
-		?.map((overload, overloadIndex) => `${overloadIndex === activeConstructor ? '→ ' : '  '}${name}(${overload.params.map((param) => param.type).join(', ')})`)
-		.sort((a, b) => Number(b.startsWith('→')) - Number(a.startsWith('→')));
-	const swizzleSets = typeDoc.components ? [0, 1, 2].map((set) => `\`${typeDoc.components!.map((component) => component[set]).join('')}\``).join(' · ') : null;
+	const constructors = constructorsOf(name, es3);
+	const types = argumentTypes(unit, index);
+	const called = calledConstructor(constructors.filter(({ params }) => params.length === types.length), types);
+	const labels = constructors.map(({ raw }) => raw);
+	const signatures = called && signatureList(labels, constructors.indexOf(called), formatGlslCodeBlock);
+	const swizzleSets = typeDoc.components ? [0, 1, 2].map((set) => `\`${typeDoc.components!.map((component) => component[set]).join('')}\``).join(', ') : null;
 	return [
-		formatGlslCodeBlock([typeDoc.struct]),
+		signatures?.first ?? formatGlslCodeBlock([name]),
 		hoverBody(
 			typeDoc.es3Only && !es3 && '⚠️ **Not available in this shader.** Only exists in WebGL 2 shaders, the ones that start with `#version 300 es`.',
 			typeDoc.description,
-			swizzleSets && `Components ${swizzleSets}, swizzles mix them freely within one set: \`v.zyx\`, \`v.rrr\`.`,
+			swizzleSets && `Components ${swizzleSets}, mixed freely within one set: \`v.yx\`, \`v.rrr\`.`,
 		),
-		...(constructors ? [`**Constructors**\n${formatGlslCodeBlock(constructors)}`] : []),
+		...(signatures?.all ?? (labels.length > 0 ? [`**Constructors**\n${formatGlslCodeBlock(labels)}`] : [])),
 	];
+}
+
+function findField(unit: GlslUnit, type: string, name: string) {
+	const owner = [unit, ...unit.shared].find((source) => source.structs.has(type));
+	const field = owner && documentOf(owner).structs.find((struct) => struct.name === type)?.fields.find((candidate) => candidate.name === name);
+	return field ? { field, owner } : null;
 }
 
 /** Hover of the identifier after a `.`: struct field or swizzle. */
@@ -668,11 +555,8 @@ function memberHover(monaco: typeof Monaco, model: Monaco.editor.ITextModel, uni
 	if (unit.text(index - 1) !== '.') return null;
 	const type = chainType(unit, index - 2);
 	if (!type) return null;
-	const owner = [unit, ...unit.shared].find((source) => source.structs.has(type));
-	if (owner) {
-		const field = documentOf(owner).structs.find((struct) => struct.name === type)!.fields.find((candidate) => candidate.name === name);
-		return field ? [formatGlslCodeBlock([`${field.type} ${type}.${field.name}`]), hoverBody(field.comment, locationLine(`Field of ${type}`, model, modelOf(monaco, model, owner), field))] : null;
-	}
+	const found = findField(unit, type, name);
+	if (found) return [formatGlslCodeBlock([`${found.field.type} ${type}.${name}`]), hoverBody(found.field.comment, locationLine(`Field of ${type}`, model, modelOf(monaco, model, found.owner), found.field))];
 	if (!getSwizzles(type).includes(name)) return null;
 	const expression = unit.slice(chainStart(unit, index - 2), index - 1);
 	const repeats = new Set(name).size !== name.length;
@@ -716,22 +600,24 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 				const local = unit.resolveDeclaration(name, unit.tokens.findLastIndex((token) => token.start <= offset));
 				if (local?.fn) return variableHover(`${local.kind === 'param' ? 'Parameter of' : 'Local variable in'} ${local.fn.name}()`, variableOf(unit, local), model, model);
 
-				const builtin = builtinDocs(es3)[name];
-				if (builtin) return builtinHover(builtin, code.unit, at, code.offset + model.getOffsetAt(getActiveCursorPositionForModel(model, position)) - offset);
-				if (TYPE_DOCS[name]) return typeHover(name, TYPE_DOCS[name], es3, code.unit, at);
-
+				/** Before the built-ins: WebGL 1 shaders often write their own `round` or `inverse`. */
 				for (const source of [unit, ...unit.shared]) {
 					const doc = documentOf(source);
 					const target = modelOf(monaco, model, source);
 					const functions = doc.functions.filter((fn) => fn.name === name);
 					if (functions.length > 0) {
+						const types = argumentTypes(code.unit, at);
+						const called = types.length > 0 ? fittingOverloads(functions.filter(({ params }) => params.length === types.length), types)[0] : undefined;
+						const documented = (called ?? functions[0]).params.filter(({ comment }) => comment);
+						const signatures = signatureList(functions.map(functionSignature), called ? functions.indexOf(called) : -1, formatGlslCodeBlock);
 						return [
-							formatGlslCodeBlock(functions.map(functionSignature)),
-							...(functions[0].params.length > 0 ? [['**Parameters**', ...functions[0].params.map((param) => `- \`${param.name}\` (\`${declarationLine({ ...param, initializer: undefined, name: '' }).trim()}\`)${param.comment ? `: ${param.comment}` : ''}`)].join('  \n')] : []),
+							signatures.first,
 							hoverBody(
-								functions.find((fn) => fn.comment)?.comment,
-								locationLine(functions.length > 1 ? `Function, ${functions.length} overloads` : 'Function', model, target, functions[0]),
+								called?.comment ?? functions.find((fn) => fn.comment)?.comment,
+								documented.length > 0 && ['**Parameters**', ...documented.map((param) => `\`${param.name}\`: ${param.comment}`)].join('  \n'),
+								locationLine(functions.length > 1 ? `Function, ${functions.length} overloads` : 'Function', model, target, called ?? functions[0]),
 							),
+							...signatures.all,
 						];
 					}
 					const struct = doc.structs.find((candidate) => candidate.name === name);
@@ -748,6 +634,9 @@ function registerHover(monaco: typeof Monaco): Monaco.IDisposable {
 					}
 				}
 
+				const builtin = builtinDocs(es3)[name];
+				if (builtin) return builtinHover(builtin, code.unit, at);
+				if (TYPE_DOCS[name]) return typeHover(name, TYPE_DOCS[name], es3, code.unit, at);
 				const uniform = UNIFORM_DOCS[name];
 				if (uniform) return [formatGlslCodeBlock([`${uniform.signature};`]), hoverBody(uniform.description, `⚠️ Not declared in this buffer, add \`${uniform.signature};\` to read it.`)];
 				const keyword = keywordDoc(name, es3);
@@ -771,11 +660,15 @@ function registerDefinition(monaco: typeof Monaco): Monaco.IDisposable {
 			const word = model.getWordAtPosition(position);
 			if (!word) return null;
 
-			if (/\.\s*$/.test(model.getLineContent(position.lineNumber).slice(0, word.startColumn - 1))) return null;
 			const unit = modelUnit(monaco, model);
 			const offset = model.getOffsetAt({ column: word.startColumn, lineNumber: position.lineNumber });
+			const code = codeAt(unit, offset);
+			const at = code.unit.tokens.findLastIndex((token) => token.start <= code.offset);
+			const owner = code.unit.text(at - 1) === '.' ? chainType(code.unit, at - 2) : null;
+			const member = owner ? findField(code.unit, owner, word.word) : null;
+			if (code.unit.text(at - 1) === '.' && !member) return null;
 			const local = unit.resolveDeclaration(word.word, unit.tokens.findLastIndex((token) => token.start <= offset));
-			const candidates = local?.fn
+			const candidates = member ? [{ source: member.owner, symbol: member.field }] : local?.fn
 				? [{ source: unit, symbol: variableOf(unit, local) }]
 				: [unit, ...unit.shared].flatMap((source) => {
 					const { defines, functions, structs, variables } = documentOf(source);
@@ -818,14 +711,15 @@ function registerSignatureHelp(monaco: typeof Monaco): Monaco.IDisposable {
 					const symbol = documentOf(owner).functions[owner.functions.indexOf(fn)];
 					return { documentation: symbol.comment ?? `User-defined at line ${symbol.line}`, label: functionSignature(symbol), parameters: symbol.params.map(declarationLine), params: fn.params };
 				})
-				: parseBuiltinOverloads(builtin?.signature ?? '').map(({ params, raw }) => ({ documentation: builtin!.description, label: raw, parameters: params.map((param) => param.raw), params }));
+				: [...parseBuiltinOverloads(builtin?.signature ?? ''), ...constructorsOf(call.name, unit.es3)].map(({ params, raw }) => ({ documentation: builtin?.description ?? '', label: raw, parameters: params.map(({ name, type }) => `${type} ${name}`), params }));
 			if (signatures.length === 0) return null;
 
 			/** A closed call also counts what comes after the cursor. */
 			const written = unit.text(unit.match[call.open]) === ')' ? unit.callArgs(call.open) : call.args;
 			const count = Math.max(written.length, call.args.length);
 			const candidates = signatures.filter(({ params }) => params.length >= count);
-			const active = fittingOverloads(candidates, written.map((arg) => unit.expressionType(arg)))[0] ?? candidates[0];
+			const types = written.map((arg) => unit.expressionType(arg));
+			const active = (TYPE_DOCS[call.name] ? calledConstructor(candidates, types) : fittingOverloads(candidates, types)[0]) ?? candidates[0];
 
 			return {
 				value: {

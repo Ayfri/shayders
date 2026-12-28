@@ -102,10 +102,10 @@
 	}
 
 	function wgslFunction(name: string): Entry {
-		const { description, enable, feature, type } = BUILTIN_FUNCTIONS[name];
+		const { description, enable, example, feature, type } = BUILTIN_FUNCTIONS[name];
 		const details = [type && DOMAIN_DOCS[type], feature && `Part of \`${feature}\`, which older browsers don't have.`].filter(Boolean).join(' ');
 		return {
-			doc: { description, details: details || undefined },
+			doc: { description, details: details || undefined, examples: example ? [example] : undefined },
 			haystack: `${name} ${description}`.toLowerCase(),
 			name,
 			needs: enable && `enable ${enable};`,

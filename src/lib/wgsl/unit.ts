@@ -1,3 +1,4 @@
+import { commentText } from '#lib/glsl/unit.js';
 import { BUILTIN_FUNCTIONS } from '#lib/wgsl/builtins.js';
 import { GLSL_TYPES, SHADERTOY_INPUTS, TEXTURE_FUNCTIONS } from '#lib/wgsl/glsl-habits.js';
 import { WGSL_INPUTS } from '#lib/wgsl/inputs.js';
@@ -58,15 +59,6 @@ export function rootName(expr: Expr): NameExpr | null {
 	if (expr.kind === 'name') return expr;
 	if (expr.kind === 'member' || expr.kind === 'index') return rootName(expr.object);
 	return expr.kind === 'group' ? rootName(expr.inner) : null;
-}
-
-/** Comment markers removed, lines joined with a markdown line break. */
-function commentText(comments: string[]): string | null {
-	const lines = comments
-		.flatMap((comment) => comment.replace(/^\/\*\*?|\*\/$/g, '').replace(/^\/\/\/?/, '').split('\n'))
-		.map((line) => line.replace(/^\s*\*?\s?/, '').trimEnd());
-	const text = lines.join('\n').trim();
-	return text ? text.replace(/\n/g, '  \n') : null;
 }
 
 /** Meaning of one WGSL buffer: what its names refer to, and the type of its expressions. */

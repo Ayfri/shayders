@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor/editor';
 import { LANGUAGE_FEATURES } from '#features/shaders/webgpu/capabilities.js';
+import { signatureList } from '#lib/glsl/providers.js';
 import { BUILTIN_FUNCTIONS } from '#lib/wgsl/builtins.js';
 import { builtinDoc, codeBlock, declarationCode, GOTO_POSITION_COMMAND_ID, locationLine, paragraphs, parameterList } from '#lib/wgsl/describe.js';
 import { WGSL_INPUTS } from '#lib/wgsl/inputs.js';
@@ -15,15 +16,17 @@ import { declarationAt, identifierAt, type Located, modelUnit, tokenRange, WGSL_
 type Sections = string[];
 
 function builtinHover(unit: WgslUnit, name: string, index: number): Sections {
-	const { type: domain } = BUILTIN_FUNCTIONS[name];
+	const { example, type: domain } = BUILTIN_FUNCTIONS[name];
 	const overloads = builtinOverloads(name);
 	const call = unit.syntax.calls.find(({ callee }) => callee.start === index);
 	const resolved = call && unit.resolveBuiltin(call);
-	const others = overloads.filter((_, position) => position !== resolved?.index).map(({ label }) => label);
-	const hasLetter = overloads.some(({ label }) => /\bT\b/.test(label));
+	const labels = overloads.map((overload, position) => (position === resolved?.index ? concreteLabel(overload, resolved) : overload.label));
+	const signatures = signatureList(labels, resolved?.index ?? -1, (lines) => codeBlock(...lines));
 	return [
-		codeBlock(...(resolved ? [`→ ${concreteLabel(overloads[resolved.index], resolved)}`] : []), ...others),
-		paragraphs(builtinDoc(name), hasLetter && !resolved && domain && DOMAIN_DOCS[domain]),
+		signatures.first,
+		paragraphs(builtinDoc(name), domain && labels.some((label) => /\bT\b/.test(label)) && DOMAIN_DOCS[domain]),
+		...(example ? [`**Example**\n${codeBlock(example)}`] : []),
+		...signatures.all,
 	];
 }
 
@@ -33,10 +36,18 @@ function typeHover(unit: WgslUnit, name: string, index: number): Sections {
 	const built = (call && unit.typeOf(call)) ?? expandAlias(name) ?? type(name, ...(node?.templateArgs?.map((arg) => unit.namedType(arg)) ?? []));
 	const isShaped = vectorSize(built) > 0 || matrixSize(built) !== null;
 	const text = isAbstract(built) ? name : typeText(built);
+	const constructors = isShaped ? constructorsOf(isAbstract(built) ? type(built.name) : built) : [];
+	const sizes = call?.args.map((arg) => {
+		const value = unit.typeOf(arg);
+		return value && (vectorSize(value) || 1);
+	});
+	const used = constructors.findIndex((parameters) => parameters.length === sizes?.length && parameters.every((parameter, position) => sizes[position] === null || sizes[position] === (vectorSize(parameter.type) || 1)));
+	const labels = constructors.map((parameters) => `${text}(${parameterList(parameters)})`);
+	const signatures = used < 0 ? null : signatureList(labels, used, (lines) => codeBlock(...lines));
 	return [
-		codeBlock(text),
+		signatures?.first ?? codeBlock(text),
 		paragraphs(TYPE_DOCS[name], vectorSize(built) > 0 && `Components ${SWIZZLE_SETS.map((set) => `\`${set.slice(0, vectorSize(built))}\``).join(' or ')}, mixed freely within one set: \`v.yx\`, \`v.rrr\`.`),
-		...(isShaped ? [`**Constructors**\n${codeBlock(...constructorsOf(isAbstract(built) ? type(built.name) : built).map((parameters) => `${text}(${parameterList(parameters)})`))}`] : []),
+		...(signatures?.all ?? (labels.length > 0 ? [`**Constructors**\n${codeBlock(...labels)}`] : [])),
 	];
 }
 
