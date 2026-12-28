@@ -30,6 +30,8 @@
 	const ANALYSIS_DEBOUNCE_MS = 120;
 	const COMMON_BUFFER_ID = 'common';
 	const GOTO_POSITION_COMMAND_ID = '__glslGotoPosition';
+	/** The group keeps the numbers in the result of `split`. */
+	const NUMBER_RE = /([\d.]+(?:[eE][+-]?\d+)?)/;
 	const WORKSPACE_SCHEME = 'glsl-buffer';
 
 	/** Phones get their few columns back in both orientations, these override the user settings only there. */
@@ -49,6 +51,8 @@
 	let editor = $state.raw<Monaco.editor.IStandaloneCodeEditor | null>(null);
 	let monacoApi = $state.raw<typeof Monaco | null>(null);
 	let analysisTimer = 0;
+	/** The last change came from outside of the editor, like a slider. */
+	let replacedLast = false;
 	let settingExternalValue = false;
 	let workspaceId = '';
 
@@ -79,6 +83,31 @@
 			const shared = model === common ? models.filter((other) => other !== model) : common ? [common] : [];
 			applyLint(monaco, model, shared.map((other) => other.getValue()));
 		}
+	}
+
+	/**
+	 * Sliders and color pickers only change numbers, so only those are replaced. Monaco drops the inlay hints, the color swatches
+	 * and the undo history of a text replaced as a whole, which made every hint blink during a drag.
+	 */
+	function replaceCode(monaco: typeof Monaco, model: Monaco.editor.ITextModel, code: string): void {
+		const parts = model.getValue().split(NUMBER_RE);
+		const nextParts = code.split(NUMBER_RE);
+		if (parts.length !== nextParts.length) {
+			model.setValue(code);
+			return;
+		}
+		let end = 0;
+		const edits = parts.flatMap((part, index) => {
+			const start = end;
+			end += part.length;
+			if (part === nextParts[index]) return [];
+			const [from, to] = [model.getPositionAt(start), model.getPositionAt(end)];
+			/** Inserted then deleted: Monaco also drops the hint of a number that one edit covers entirely. */
+			return [{ range: monaco.Range.fromPositions(to), text: nextParts[index] }, { range: monaco.Range.fromPositions(from, to), text: '' }];
+		});
+		/** A whole drag is one undo step, apart from the typing before it. */
+		if (!replacedLast) model.pushStackElement();
+		model.pushEditOperations(null, edits, () => null);
 	}
 
 	function refreshErrors(monaco: typeof Monaco): void {
@@ -217,6 +246,7 @@
 				instance.onDidChangeModelContent(() => {
 					updateWrapGutter();
 					if (settingExternalValue) return;
+					replacedLast = false;
 					const model = instance.getModel();
 					if (!model) return;
 					value = model.getValue();
@@ -260,8 +290,9 @@
 		if (editor.getModel() !== activeModel) editor.setModel(activeModel);
 		if (activeModel.getValue() === incoming) return;
 		settingExternalValue = true;
-		activeModel.setValue(incoming);
+		replaceCode(monaco, activeModel, incoming);
 		settingExternalValue = false;
+		replacedLast = true;
 		scheduleAnalysis(monaco);
 	});
 
