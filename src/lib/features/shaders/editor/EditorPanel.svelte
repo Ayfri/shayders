@@ -149,7 +149,7 @@
 	}
 
 	function handleConvert() {
-		if (isShadertoy) value = convertFromShadertoy(value);
+		if (isShadertoy) value = convertFromShadertoy(value, buffers.find(({ id }) => id === 'common' && id !== activeBufferId)?.code);
 	}
 
 	function startDrag(event: PointerEvent) {
