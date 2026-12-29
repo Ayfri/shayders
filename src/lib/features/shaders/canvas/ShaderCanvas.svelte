@@ -318,12 +318,15 @@
 		{/if}
 
 		<ShaderCanvasControls
+			{buffers}
 			{buildTime}
 			{canFullscreen}
 			{canRecordVideo}
 			{captureScreenshot}
 			{isFullscreen}
 			{recorder}
+			resolution={uniformValues.uResolution}
+			stats={runtime.stats}
 			{toggleFullscreen}
 			{toggleRecording}
 		/>

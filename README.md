@@ -20,6 +20,7 @@ Check out the live demo: [shayders.ayfri.com](https://shayders.ayfri.com)
 - **Shadertoy import** - paste a `mainImage` shader and run it with its code untouched
 - **Multipass rendering** - up to 8 offscreen buffers (`uBufferA` to `uBufferH`) plus a shared `Common` tab
 - **Live preview** with screenshots, video recording and a render quality from 50% to the full screen resolution
+- **Frame rate counter** - a click shows the frame time graph, the graphics card time of each buffer and what limits the frame rate
 
 ### 🎯 Built-in Uniforms
 Access these uniforms in your shaders:

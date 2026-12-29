@@ -1,20 +1,26 @@
 <script lang="ts">
 	import { Camera, Circle, Maximize2, Minimize2, Square } from '@lucide/svelte';
 	import { CanvasRecorder } from '#features/shaders/canvas/canvas-capture.svelte.js';
+	import FrameRate from '#features/shaders/canvas/FrameRate.svelte';
+	import type { FrameStats } from '#features/shaders/canvas/frame-stats.js';
 	import { editorSettings, RENDER_QUALITIES } from '#features/shaders/editor/editor-settings.svelte.js';
+	import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
 	interface Props {
+		buffers: ShaderBuffer[];
 		buildTime: number;
 		canFullscreen: boolean;
 		canRecordVideo: boolean;
 		captureScreenshot: () => void;
 		isFullscreen: boolean;
 		recorder: CanvasRecorder;
+		resolution: string | undefined;
+		stats: FrameStats;
 		toggleFullscreen: () => void;
 		toggleRecording: () => void;
 	}
 
-	let { buildTime, canFullscreen, canRecordVideo, captureScreenshot, isFullscreen, recorder, toggleFullscreen, toggleRecording }: Props = $props();
+	let { buffers, buildTime, canFullscreen, canRecordVideo, captureScreenshot, isFullscreen, recorder, resolution, stats, toggleFullscreen, toggleRecording }: Props = $props();
 
 	const buttonClass = 'rounded p-1.5 transition-colors hover:bg-white/15 pointer-coarse:p-2.5';
 
@@ -27,11 +33,11 @@
 <!-- Faded until the pointer comes over the picture, and never while recording: its time and stop button stay readable. -->
 <div
 	class={[
-		'absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg bg-black/55 p-1 text-xs font-medium text-white backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
+		'absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg bg-black/55 p-1 text-xs font-medium text-white backdrop-blur-sm transition-opacity duration-200 [anchor-name:--frame-rate] group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
 		!recorder.isRecording && 'opacity-40',
 	]}
 >
-	<span class="hidden px-1.5 font-mono text-11 text-white/70 sm:inline" title="Time taken to compile the shader">{buildTime.toFixed(1)} ms</span>
+	<FrameRate {buffers} {buildTime} isRecording={recorder.isRecording} {resolution} {stats} />
 	<select
 		bind:value={editorSettings.renderQuality}
 		disabled={recorder.isRecording}

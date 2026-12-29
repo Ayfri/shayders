@@ -2,6 +2,8 @@ import { BUFFER_UNIFORM_NAMES, THUMB_MAX_SIZE } from '#features/shaders/model/sh
 import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
 import { KeyboardState, MouseDrag, MouseMovement } from '#features/shaders/model/shader-inputs.js';
 import { ChannelTextureManager } from './channel-textures.js';
+import { FrameStats } from './frame-stats.js';
+import { GlPassTimer } from './gl-timer.js';
 import {
 	attachPingPong,
 	type BufferFormat,
@@ -82,6 +84,9 @@ export class ShaderCanvasRuntime {
 	public readonly keyboard = new KeyboardState();
 	/** The canvas feeds it too, only for shaders naming `uMouseMove` or `uMouseWheel`. */
 	public readonly movement = new MouseMovement();
+	/** Frame and GPU times, for the counter. */
+	public readonly stats = new FrameStats();
+	private timer: GlPassTimer | null = null;
 	private animationId = 0;
 	private readonly passes = new Map<string, Pass>();
 	private readonly channelTextures: ChannelTextureManager;
@@ -145,6 +150,9 @@ export class ShaderCanvasRuntime {
 		for (const [id, pass] of this.passes) this.destroyPass(id, pass);
 		this.compiler?.destroy();
 		this.compiler = null;
+		this.timer?.destroy();
+		this.timer = null;
+		this.stats.reset();
 		if (!this.gl) return;
 		if (this.quadBuffer) this.gl.deleteBuffer(this.quadBuffer);
 		this.quadBuffer = null;
@@ -218,6 +226,7 @@ export class ShaderCanvasRuntime {
 			this.lastFrameTime = 0;
 			this.fboHeight = 0;
 			this.fboWidth = 0;
+			this.stats.clear();
 		}
 
 		const renderOrder = [...listUserBufferIds(buffers), 'image'];
@@ -237,7 +246,7 @@ export class ShaderCanvasRuntime {
 
 		this.publishErrors();
 		if (!this.quadBuffer) this.quadBuffer = createQuadBuffer(this.gl);
-		this.animationId = requestAnimationFrame(() => this.renderFrame());
+		this.animationId = requestAnimationFrame((time) => this.renderFrame(time));
 	}
 
 	/**
@@ -393,6 +402,7 @@ export class ShaderCanvasRuntime {
 
 	private destroyPass(id: string, pass: Pass): void {
 		this.passes.delete(id);
+		this.stats.removePass(id);
 		const thumbnail = this.thumbnailCache[id];
 		if (thumbnail) URL.revokeObjectURL(thumbnail);
 		delete this.thumbnailCache[id];
@@ -523,10 +533,24 @@ void main() {
 		resizeBufferTextures(this.gl, this.passes, width, height, this.format, preserve);
 	}
 
-	private renderFrame(): void {
+	/** GPU timers only exist while the panel is open. */
+	private syncTimer(gl: WebGLRenderingContext): void {
+		if (!this.stats.timing) {
+			this.timer?.destroy();
+			this.timer = null;
+		} else if (!this.timer && this.stats.gpuTimers !== false) {
+			this.timer = GlPassTimer.create(gl, this.stats);
+			this.stats.gpuTimers = this.timer !== null;
+		}
+	}
+
+	/** @param time of the animation frame, none when a resize draws right away. */
+	private renderFrame(time?: number): void {
 		const canvas = this.options.getCanvas();
 		if (!this.gl || !canvas) return;
 		this.compiler?.poll();
+		this.syncTimer(this.gl);
+		this.timer?.collect();
 
 		const width = canvas.width;
 		const height = canvas.height;
@@ -563,7 +587,9 @@ void main() {
 		}
 
 		const newChannelFrame = this.channelTextures.uploadLiveFrames();
-		if (this.dirty || this.movement.changed || newChannelFrame || this.frameCaptures.length > 0 || this.isAnimated(userOrder)) {
+		const animated = this.isAnimated(userOrder);
+		const draws = this.dirty || this.movement.changed || newChannelFrame || this.frameCaptures.length > 0 || animated;
+		if (draws) {
 			this.dirty = false;
 			renderPasses(this.gl, this.passes, userOrder, this.channelTextures, this.quadBuffer, {
 				deltaTime,
@@ -579,7 +605,7 @@ void main() {
 				mouseY,
 				now,
 				width,
-			});
+			}, this.timer);
 			this.keyboard.endFrame();
 			this.movement.endFrame();
 			if (this.drag.endFrame()) this.dirty = true;
@@ -591,7 +617,9 @@ void main() {
 			this.captureThumbnails(userOrder);
 		}
 
-		this.animationId = requestAnimationFrame(() => this.renderFrame());
+		/** While the first compile runs there is no picture yet. */
+		if (time !== undefined) this.stats.record(time, draws && !!this.passes.get('image')?.program, animated);
+		this.animationId = requestAnimationFrame((next) => this.renderFrame(next));
 	}
 
 	/**
@@ -614,6 +642,7 @@ void main() {
 			canvas.height = height;
 			canvas.width = width;
 			this.dirty = true;
+			this.stats.clear();
 			/** Resizing clears the canvas after this frame's rAF already ran, drawing right away keeps the next paint from going black. */
 			if (!this.quadBuffer) return;
 			cancelAnimationFrame(this.animationId);

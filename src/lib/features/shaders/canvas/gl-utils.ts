@@ -2,6 +2,7 @@ import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/m
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 import { dateUniform } from '#features/shaders/model/shader-inputs.js';
 import type { ChannelTextureManager } from './channel-textures.js';
+import type { GlPassTimer } from './gl-timer.js';
 
 export interface ProgramLocs {
 	aPosition: number;
@@ -298,6 +299,7 @@ export function renderPasses(
 	channelTextures: ChannelTextureManager,
 	quadBuffer: WebGLBuffer | null,
 	values: StandardUniformValues,
+	timer?: GlPassTimer | null,
 ): void {
 	const frontTexture = (bufferId: string) => {
 		const state = bufferStates.get(bufferId);
@@ -314,7 +316,9 @@ export function renderPasses(
 		bindBufferTextures(gl, state.locs, userOrder, frontTexture);
 		channelTextures.bind(state.locs, (channel) => (channel.bufferId ? frontTexture(channel.bufferId) : null), CHANNEL_UNIFORM_NAMES.length);
 		applyStandardUniforms(gl, state.locs, values);
+		timer?.begin(id);
 		drawQuad(gl, quadBuffer, state.locs.aPosition);
+		timer?.end();
 	}
 
 	for (const id of userOrder) {

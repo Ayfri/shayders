@@ -1,3 +1,4 @@
+import { FrameStats } from '#features/shaders/canvas/frame-stats.js';
 import type { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
@@ -5,14 +6,15 @@ import { dateUniform, KeyboardState, MouseDrag, MouseMovement } from '#features/
 import { BUFFER_SAMPLER_NAME, channelSamplerName, UNIFORM_INPUTS } from '#lib/wgsl/inputs.js';
 import { Blitter, FULLSCREEN_VERTEX } from './blitter.js';
 import { ChannelSources, createChannelSampler } from './channel-sources.js';
+import { GpuPassTimer } from './pass-timer.js';
 import { BufferThumbnails } from './thumbnails.js';
 import { BINDING_NAMES, BUFFER_FORMAT, buildWgslPass, passSource, type WgslPass } from './wgsl-pass.js';
 
 /** The two runtimes take the same options and methods, so a canvas can use either one. */
 type RuntimeOptions = ConstructorParameters<typeof ShaderCanvasRuntime>[0];
 
-/** Optional features a shader can turn on with `enable`, requested whenever the GPU has them. */
-const SHADER_FEATURES = ['shader-f16', 'subgroups'] as const satisfies GPUFeatureName[];
+/** Requested whenever the GPU has them: the features a shader can turn on with `enable`, and the timer of the frame counter. */
+const OPTIONAL_FEATURES = ['shader-f16', 'subgroups', 'timestamp-query'] as const satisfies GPUFeatureName[];
 const THUMBNAIL_CAPTURE_INTERVAL_MS = 200;
 const UNIFORM_READOUT_INTERVAL_MS = 100;
 /** Bindings in one buffer must start on multiples of 256 bytes, the alignment every device supports. */
@@ -67,6 +69,8 @@ interface Gpu {
 export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof ShaderCanvasRuntime> {
 	public readonly keyboard = new KeyboardState();
 	public readonly movement = new MouseMovement();
+	public readonly stats = new FrameStats();
+	private timer: GpuPassTimer | null = null;
 	private animationId = 0;
 	/** One per ping-pong side, dropped whenever a texture is replaced. */
 	private bindGroups: (GPUBindGroup | undefined)[] = [];
@@ -152,6 +156,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		for (const [id, pass] of this.passes) {
 			if (order.some((buffer) => buffer.id === id)) continue;
 			this.passes.delete(id);
+			this.stats.removePass(id);
 			pass.targets?.forEach(({ texture }) => texture.destroy());
 			gpu.thumbnails.remove(id);
 		}
@@ -195,6 +200,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		canvas.height = height;
 		canvas.width = width;
 		this.dirty = true;
+		this.stats.clear();
 		if (!this.gpu) return;
 		/** Resizing clears the canvas after this frame's rAF already ran, drawing right away keeps the next paint from going black. */
 		cancelAnimationFrame(this.animationId);
@@ -283,13 +289,19 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 	private draw(gpu: Gpu, order: string[]): void {
 		const encoder = gpu.device.createCommandEncoder();
 		const inputs = (this.bindGroups[this.front] ??= this.createBindGroup(gpu, this.front));
+		this.timer?.startFrame();
 		for (const id of [...order, 'image']) {
 			const pass = this.passes.get(id);
 			if (!pass?.compiled) continue;
 			const { pipeline, workgroup } = pass.compiled;
 			const target = pass.targets?.[1 - this.front];
 			const view = target?.view ?? gpu.context.getCurrentTexture().createView();
-			const render = encoder.beginRenderPass({ colorAttachments: [{ loadOp: 'clear', storeOp: 'store', view }] });
+			const times = this.timer?.add(id);
+			/** A compute pass is timed from the clear before it. */
+			const render = encoder.beginRenderPass({
+				colorAttachments: [{ loadOp: 'clear', storeOp: 'store', view }],
+				timestampWrites: times && workgroup ? { beginningOfPassWriteIndex: times.beginningOfPassWriteIndex, querySet: times.querySet } : times,
+			});
 			if (!workgroup) {
 				render.setPipeline(pipeline);
 				render.setBindGroup(0, inputs);
@@ -298,14 +310,16 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			render.end();
 			if (!workgroup || !target) continue;
 			/** The empty render pass above cleared the texture, pixels the function doesn't write never show an old frame. */
-			const compute = encoder.beginComputePass();
+			const compute = encoder.beginComputePass(times && { timestampWrites: { endOfPassWriteIndex: times.endOfPassWriteIndex, querySet: times.querySet } });
 			compute.setPipeline(pipeline);
 			compute.setBindGroup(0, inputs);
 			compute.setBindGroup(1, target.output);
 			compute.dispatchWorkgroups(Math.ceil(this.width / workgroup.width), Math.ceil(this.height / workgroup.height));
 			compute.end();
 		}
+		this.timer?.resolve(encoder);
 		gpu.device.queue.submit([encoder.finish()]);
+		this.timer?.read();
 		this.front = this.front === 0 ? 1 : 0;
 	}
 
@@ -320,6 +334,9 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		this.bindGroups = [];
 		this.width = 0;
 		this.height = 0;
+		this.timer?.destroy();
+		this.timer = null;
+		this.stats.reset();
 		const { gpu } = this;
 		if (!gpu) return;
 		this.gpu = null;
@@ -329,8 +346,21 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		gpu.device.destroy();
 	}
 
-	private renderFrame(gpu: Gpu, canvas: HTMLCanvasElement): void {
+	/** GPU timers only exist while the panel is open. */
+	private syncTimer({ device }: Gpu): void {
+		if (!this.stats.timing) {
+			this.timer?.destroy();
+			this.timer = null;
+		} else if (!this.timer && this.stats.gpuTimers !== false) {
+			this.timer = device.features.has('timestamp-query') ? new GpuPassTimer(device, this.stats) : null;
+			this.stats.gpuTimers = this.timer !== null;
+		}
+	}
+
+	/** @param time of the animation frame, none when a resize or the device opening draws right away. */
+	private renderFrame(gpu: Gpu, canvas: HTMLCanvasElement, time?: number): void {
 		const { height, width } = canvas;
+		this.syncTimer(gpu);
 		if (this.width !== width || this.height !== height) this.resizeTargets(gpu, true);
 
 		const now = performance.now();
@@ -343,6 +373,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			this.lastFrameTime = 0;
 			this.movement.reset();
 			this.resizeTargets(gpu, false);
+			this.stats.clear();
 		}
 		const elapsed = (now - this.startTime) / 1000;
 		const deltaTime = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : 0;
@@ -382,8 +413,9 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 
 		const order = listUserBuffers(this.options.getBuffers()).map(({ id }) => id);
 		const newChannelFrame = gpu.channels.uploadLiveFrames();
-		const isAnimated = order.length > 0 || this.options.isRecording() || this.passes.get('image')?.animated;
-		if (this.dirty || this.movement.changed || newChannelFrame || this.frameCaptures.length > 0 || isAnimated) {
+		const animated = order.length > 0 || this.options.isRecording() || !!this.passes.get('image')?.animated;
+		const draws = this.dirty || this.movement.changed || newChannelFrame || this.frameCaptures.length > 0 || animated;
+		if (draws) {
 			this.dirty = false;
 			const bytes = new ArrayBuffer(UNIFORM_NAMES.length * UNIFORM_STRIDE);
 			UNIFORM_NAMES.forEach((name, index) => {
@@ -410,7 +442,9 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			}, () => {});
 		}
 
-		this.animationId = requestAnimationFrame(() => this.renderFrame(gpu, canvas));
+		/** While the first compile runs there is no picture yet. */
+		if (time !== undefined) this.stats.record(time, draws && !!this.passes.get('image')?.compiled, animated);
+		this.animationId = requestAnimationFrame((next) => this.renderFrame(gpu, canvas, next));
 	}
 
 	/** Gives every user buffer textures of the canvas size, `preserve` scales what they hold into the new ones instead of clearing them. */
@@ -443,7 +477,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		this.starting = true;
 		const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 		const device = await adapter?.requestDevice({
-			requiredFeatures: SHADER_FEATURES.filter((feature) => adapter.features.has(feature)),
+			requiredFeatures: OPTIONAL_FEATURES.filter((feature) => adapter.features.has(feature)),
 			/** The default stops at 8192 pixels, less than a large screen drawn at twice its size. */
 			requiredLimits: { maxTextureDimension2D: adapter.limits.maxTextureDimension2D },
 		});
