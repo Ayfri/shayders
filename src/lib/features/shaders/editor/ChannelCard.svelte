@@ -149,7 +149,7 @@
 			<div class="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-muted">
 				{@render setting('Filter', channel.filter ?? 'linear', CHANNEL_FILTER_OPTIONS, (value) => update({ filter: value as ChannelFilter }))}
 				{@render setting('Wrap', channel.wrap ?? 'clamp', CHANNEL_WRAP_OPTIONS, (value) => update({ wrap: value as ChannelWrap }))}
-				<label class="flex items-center gap-1.5 pointer-coarse:min-h-9">
+				<label class="flex items-center gap-1.5 pointer-coarse:min-h-9" title={api === 'webgpu' ? 'Gives the picture upside down to the shader' : 'GLSL counts y from the bottom, this gives the picture upright to the shader'}>
 					<input type="checkbox" checked={channel.vflip ?? false} onchange={(event) => update({ vflip: event.currentTarget.checked })} class="size-3.5 rounded" />
 					Flip V
 				</label>

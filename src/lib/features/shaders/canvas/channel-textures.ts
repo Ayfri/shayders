@@ -7,6 +7,7 @@ interface ChannelTexState {
 	/** Video time or keyboard version of the last upload. */
 	uploaded: number;
 	url: string;
+	vflip: boolean | undefined;
 	videoEl: HTMLVideoElement | null;
 }
 
@@ -112,6 +113,7 @@ export class ChannelTextureManager {
 			if (channel.type === 'webcam' && existing?.url.startsWith('webcam|')) {
 				this.updateTextureParams(existing.texture, minFilter, magFilter, wrapMode);
 				existing.url = key;
+				existing.vflip = channel.vflip;
 				continue;
 			}
 
@@ -159,7 +161,7 @@ export class ChannelTextureManager {
 			if (!state.videoEl || state.videoEl.readyState < 2) continue;
 			if (state.videoEl.currentTime === state.uploaded) continue;
 			gl.bindTexture(gl.TEXTURE_2D, state.texture);
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, state.videoEl);
+			this.uploadPicture(gl, state.videoEl, state.vflip);
 			gl.bindTexture(gl.TEXTURE_2D, null);
 			state.uploaded = state.videoEl.currentTime;
 			uploaded = true;
@@ -210,7 +212,7 @@ export class ChannelTextureManager {
 			const currentGl = this.getGl();
 			if (!currentGl) return;
 			currentGl.bindTexture(currentGl.TEXTURE_2D, texture);
-			currentGl.texImage2D(currentGl.TEXTURE_2D, 0, currentGl.RGBA, currentGl.RGBA, currentGl.UNSIGNED_BYTE, image);
+			this.uploadPicture(currentGl, image, channel.vflip);
 			if (channel.filter === 'linear-mipmap') currentGl.generateMipmap(currentGl.TEXTURE_2D);
 			this.updateTextureParams(texture, minFilter, magFilter, wrapMode);
 			this.options.onTextureLoad?.();
@@ -223,6 +225,7 @@ export class ChannelTextureManager {
 			texture,
 			uploaded: -1,
 			url: this.getStateKey(channel),
+			vflip: channel.vflip,
 			videoEl: null,
 		});
 	}
@@ -232,7 +235,7 @@ export class ChannelTextureManager {
 		const gl = this.getGl();
 		if (!gl) return;
 
-		const state: ChannelTexState = { stream: null, texture, uploaded: -1, url: this.getStateKey(channel), videoEl: null };
+		const state: ChannelTexState = { stream: null, texture, uploaded: -1, url: this.getStateKey(channel), vflip: false, videoEl: null };
 		this.channelsById.set(channel.id, state);
 		this.uploadKeyboard(gl, state);
 		this.updateTextureParams(texture, gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE);
@@ -243,6 +246,13 @@ export class ChannelTextureManager {
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, KEYBOARD_WIDTH, KEYBOARD_HEIGHT, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.keyboard.pixels);
 		gl.bindTexture(gl.TEXTURE_2D, null);
 		state.uploaded = this.keyboard.version;
+	}
+
+	/** Pictures go in from their top row while GLSL counts `y` from the bottom, so the flipped ones are those that show upright. */
+	private uploadPicture(gl: WebGLRenderingContext, picture: HTMLImageElement | HTMLVideoElement, vflip = false): void {
+		gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, vflip);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+		gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 	}
 
 	private createVideoTexture(
@@ -273,6 +283,7 @@ export class ChannelTextureManager {
 			texture,
 			uploaded: -1,
 			url: this.getStateKey(channel),
+			vflip: channel.vflip,
 			videoEl,
 		});
 	}
@@ -294,6 +305,7 @@ export class ChannelTextureManager {
 			texture,
 			uploaded: -1,
 			url: this.getStateKey(channel),
+			vflip: channel.vflip,
 			videoEl,
 		};
 		this.channelsById.set(channel.id, state);

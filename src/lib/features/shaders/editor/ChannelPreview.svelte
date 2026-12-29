@@ -17,7 +17,6 @@
 	let failedUrl = $state<string | null>(null);
 
 	const frame = $derived(['size-full', fit === 'cover' ? 'object-cover' : 'object-contain']);
-	const fileFrame = $derived([frame, channel.vflip && '-scale-y-100']);
 	const thumbnail = $derived(channel.bufferId ? thumbnails[channel.bufferId] : undefined);
 </script>
 
@@ -28,10 +27,10 @@
 	</span>
 {:else if channel.type === 'image' && channel.url}
 	<!-- Not draggable, or nudging the picture drops it back on the strip as a new file. -->
-	<img src={channel.url} alt="" draggable="false" onerror={() => (failedUrl = channel.url)} class={fileFrame} />
+	<img src={channel.url} alt="" draggable="false" onerror={() => (failedUrl = channel.url)} class={frame} />
 {:else if channel.type === 'video' && channel.url}
 	<!-- Only the card plays it, the tiles show a still frame instead of decoding up to 8 more videos next to the canvas. -->
-	<video src={channel.url} onerror={() => (failedUrl = channel.url)} class={fileFrame} autoplay={fit === 'contain'} preload="metadata" loop muted playsinline></video>
+	<video src={channel.url} onerror={() => (failedUrl = channel.url)} class={frame} autoplay={fit === 'contain'} preload="metadata" loop muted playsinline></video>
 {:else if channel.type === 'webcam'}
 	<video
 		{@attach (video) => {
