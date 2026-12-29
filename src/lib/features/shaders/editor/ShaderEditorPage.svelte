@@ -169,6 +169,7 @@
 		setLanguage(shader.language);
 		probe = null;
 		shelf = {};
+		shaderState.uploads = [];
 		channels = shader.channels;
 		shaderState.description = shader.description;
 		shaderState.name = shader.name;

@@ -8,6 +8,8 @@ export class ShaderState {
 	public currentShaderId = $state<string | null>(null);
 	public description = $state('');
 	public name = $state('');
+	/** The upload that owns each channel slot. Held here to outlive the Channels panel, whatever else takes the slot clears it. */
+	public uploads = $state<(symbol | null)[]>([]);
 	public visiblity = $state<ShaderVisibility>('public');
 
 	public constructor(init: { description?: string; id?: string; name?: string; visiblity?: ShaderVisibility }) {

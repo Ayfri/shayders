@@ -1,4 +1,4 @@
-import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
+import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 
 export interface GlslDoc {
 	/** Overloads separated by `\n`. */
@@ -524,10 +524,10 @@ export const UNIFORM_DOCS: Record<string, { signature: string; description: stri
 	uDeltaTime: { signature: 'uniform float uDeltaTime', description: 'Seconds since the previous frame.' },
 	uFrameCount: { signature: 'uniform int uFrameCount', description: 'Frames drawn since the shader started, 1 on the first one. Handy to set up a buffer on the first frame.' },
 	uAspect: { signature: 'uniform float uAspect', description: 'Width divided by height of the canvas.' },
-	uChannel0: { signature: 'uniform sampler2D uChannel0', description: 'Texture of channel 0: an image, a video, the webcam, the keyboard or a buffer.' },
-	uChannel1: { signature: 'uniform sampler2D uChannel1', description: 'Texture of channel 1: an image, a video, the webcam, the keyboard or a buffer.' },
-	uChannel2: { signature: 'uniform sampler2D uChannel2', description: 'Texture of channel 2: an image, a video, the webcam, the keyboard or a buffer.' },
-	uChannel3: { signature: 'uniform sampler2D uChannel3', description: 'Texture of channel 3: an image, a video, the webcam, the keyboard or a buffer.' },
+	...Object.fromEntries(CHANNEL_UNIFORM_NAMES.map((name, id) => [name, {
+		signature: `uniform sampler2D ${name}`,
+		description: `Texture of channel ${id}: an image, a video, the webcam, the keyboard or a buffer.`,
+	}])),
 	...Object.fromEntries(BUFFER_UNIFORM_NAMES.map((name) => [name, {
 		signature: `uniform sampler2D ${name}`,
 		description: `Previous frame of Buffer ${name.at(-1)}, which can read itself to build on its own past. Read it at \`gl_FragCoord.xy / uResolution\`.`,

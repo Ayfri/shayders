@@ -386,7 +386,7 @@ class WgslLinter {
 		const sampling = TEXTURE_FUNCTIONS[name];
 		if (sampling) {
 			const [texture, ...rest] = text;
-			const sampler = /^uBuffer[A-H]$/.test(texture ?? '') ? BUFFER_SAMPLER_NAME : /^uChannel[0-3]$/.test(texture ?? '') ? channelSamplerName(texture) : null;
+			const sampler = /^uBuffer[A-H]$/.test(texture ?? '') ? BUFFER_SAMPLER_NAME : /^uChannel[0-7]$/.test(texture ?? '') ? channelSamplerName(texture) : null;
 			const { fn } = callee.scope;
 			const isCompute = fn && this.unit.stages().get(fn)?.has('compute');
 			const target = sampling === 'textureSample' && args.length === 3 ? 'textureSampleBias' : sampling === 'textureSample' && isCompute ? 'textureSampleLevel' : sampling;

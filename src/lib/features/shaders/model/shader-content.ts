@@ -1,5 +1,6 @@
 import { buildShaderAssetUrl } from '../assets/shader-asset-url';
 import type { ShaderLanguage } from './graphics-api.js';
+import { CHANNEL_UNIFORM_NAMES } from './shader-domain';
 
 export interface ShaderBuffer {
 	id: string;
@@ -89,7 +90,7 @@ export interface StoredShaderAsset {
 	type: 'texture' | 'video';
 }
 
-export const CHANNEL_SLOT_IDS = [0, 1, 2, 3] as const;
+export const CHANNEL_SLOT_IDS: readonly number[] = CHANNEL_UNIFORM_NAMES.map((_, id) => id);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);

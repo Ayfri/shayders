@@ -35,7 +35,8 @@ Access these uniforms in your shaders:
 - `uBufferA` to `uBufferH` (sampler2D) - Previous frame of each offscreen buffer, a buffer can read its own
 
 ### 🖼️ Texture Channels
-- **4 texture channels** (`uChannel0` to `uChannel3`) for images, videos, webcam, keyboard or another buffer
+- **8 texture channels** (`uChannel0` to `uChannel7`) for images, videos, webcam, keyboard or another buffer
+- **Channel strip** - one thumbnail per used channel, plus the empty ones the code reads. A click opens its source, sampler settings and the line that reads it, a file dropped on the strip fills a channel
 - **Keyboard** - Shadertoy's 256x3 texture, column = `keyCode`, rows: held, just pressed, toggled. Click the canvas to type into it
 - Uploads to Cloudflare R2 for authenticated users, with worker-based image optimization and client-side validation
 - Support for PNG, JPG, GIF, WebP, AVIF, MP4, and WebM files

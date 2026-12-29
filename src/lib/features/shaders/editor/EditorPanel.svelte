@@ -39,7 +39,7 @@
 		buffers: ShaderBuffer[];
 		activeBufferId: string;
 		thumbnails?: Record<string, string>;
-		channels?: ChannelEntry[];
+		channels: ChannelEntry[];
 		onTabChange?: (id: string) => void;
 		onAddBuffer?: (compute?: boolean) => void;
 		onAddCommon?: () => void;
@@ -74,7 +74,7 @@
 		buffers,
 		activeBufferId,
 		thumbnails = {},
-		channels = [],
+		channels,
 		onTabChange,
 		onAddBuffer,
 		onAddCommon,

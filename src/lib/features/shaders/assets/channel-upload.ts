@@ -14,11 +14,11 @@ export interface PreparedChannelUpload {
 	request: UploadUrlRequest;
 }
 
-function copyChannelDisplaySettings(existing: ChannelEntry | undefined) {
+function copyChannelDisplaySettings(existing: ChannelEntry) {
 	return {
-		filter: existing?.filter,
-		wrap: existing?.wrap,
-		vflip: existing?.vflip,
+		filter: existing.filter,
+		wrap: existing.wrap,
+		vflip: existing.vflip,
 	};
 }
 
@@ -131,7 +131,7 @@ export async function uploadPreparedChannelAsset(
 
 export function createLocalChannelEntry(
 	id: number,
-	existing: ChannelEntry | undefined,
+	existing: ChannelEntry,
 	prepared: PreparedChannelUpload,
 	url: string,
 ): ChannelEntry {
@@ -153,7 +153,7 @@ export function createLocalChannelEntry(
 
 export function createUploadedChannelEntry(
 	id: number,
-	existing: ChannelEntry | undefined,
+	existing: ChannelEntry,
 	upload: UploadUrlResponse,
 ): ChannelEntry {
 	return {

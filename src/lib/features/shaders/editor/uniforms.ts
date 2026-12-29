@@ -2,7 +2,7 @@ import { UNIFORM_DOCS } from '#lib/glsl/builtins.js';
 import { type Declaration, GlslUnit } from '#lib/glsl/unit.js';
 import { WGSL_INPUTS } from '#lib/wgsl/inputs.js';
 import type { ShaderLanguage } from '#features/shaders/model/graphics-api.js';
-import { BUFFER_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
+import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 
 export interface UniformDescriptor {
@@ -13,10 +13,7 @@ export interface UniformDescriptor {
 
 export const UNIFORM_CATALOG_BASE = [
 	{ name: 'uAspect', type: 'float' },
-	{ name: 'uChannel0', type: 'sampler2D' },
-	{ name: 'uChannel1', type: 'sampler2D' },
-	{ name: 'uChannel2', type: 'sampler2D' },
-	{ name: 'uChannel3', type: 'sampler2D' },
+	...CHANNEL_UNIFORM_NAMES.map((name) => ({ name, type: 'sampler2D' as const })),
 	{ name: 'uDate', type: 'vec4' },
 	{ name: 'uDeltaTime', type: 'float' },
 	{ name: 'uFrameCount', type: 'int' },
