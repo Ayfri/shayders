@@ -220,6 +220,8 @@ export class ShaderPreviewRenderer {
 			height: this.canvas.height,
 			isMouseDown: this.hovered,
 			mouseDrag: [0, 0, 0, 0],
+			mouseMove: [0, 0, 0, 0],
+			mouseWheel: 0,
 			mouseX: this.hovered ? this.mouseX : -1,
 			mouseY: this.hovered ? this.mouseY : -1,
 			now: new Date(),

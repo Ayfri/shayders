@@ -12,6 +12,7 @@
 	import { WebGpuCanvasRuntime } from '#features/shaders/webgpu/runtime.js';
 	import { getShaderState } from '#features/shaders/model/shader-state.svelte.js';
 	import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
+	import { stripComments } from '#lib/glsl/unit.js';
 
 	interface Props {
 		authorId?: string;
@@ -67,6 +68,17 @@
 	const shaderState = getShaderState();
 	/** The canvas only takes the focus and the keys when a channel reads them. */
 	const usesKeyboard = $derived(channels.some(({ type }) => type === 'keyboard'));
+	const code = $derived(buffers.map((buffer) => stripComments(buffer.code)).join('\n'));
+	/** Naming `uMouseMove` is how a shader asks for the mouse: a press captures it and the browser menu stays closed. */
+	const usesMouseMove = $derived(/\buMouseMove\b/.test(code));
+	const usesWheel = $derived(/\buMouseWheel\b/.test(code));
+	/** What a click on the picture gives to the shader, empty when it takes nothing. */
+	const clickGives = $derived(new Intl.ListFormat('en-GB').format([usesKeyboard && 'keyboard', usesMouseMove && 'mouse', usesWheel && 'wheel'].filter((part) => part !== false)));
+	let isCaptured = $state(false);
+	/** A finger or pen on a mouse shader: nothing to capture, its own movement stands for the mouse's and a tap for a click. */
+	let touch: { dragged: boolean; id: number; startX: number; startY: number; x: number; y: number } | null = null;
+	/** CSS pixels a finger may slide and still tap. */
+	const TAP_SLOP = 10;
 
 	const Runtime = untrack(() => language) === 'wgsl' ? WebGpuCanvasRuntime : ShaderCanvasRuntime;
 	const runtime = new Runtime({
@@ -104,8 +116,11 @@
 		if (!usesKeyboard || event.key === 'Tab' || event.key === 'Escape') return;
 		/** macOS sends no `keyup` for a key released while Cmd is held, it would stay pressed. */
 		if (event.metaKey) return runtime.keyboard.releaseAll();
-		/** Shortcuts stay the browser's, Ctrl or Alt pressed alone are keys a shader can read. */
-		if ((event.ctrlKey && event.key !== 'Control') || (event.altKey && event.key !== 'Alt')) return;
+		/**
+		 * Shortcuts stay the browser's, Ctrl or Alt pressed alone are keys a shader can read. With the mouse captured, Ctrl can be held to
+		 * run while other keys are pressed, so they all go to the shader. Browsers keep a few for themselves, like Ctrl + W.
+		 */
+		if ((event.ctrlKey && event.key !== 'Control' && !isCaptured) || (event.altKey && event.key !== 'Alt')) return;
 		/** Arrows and space scroll the page, `/` and Alt move the focus in Firefox. F5 or F12 keep working. */
 		if (!/^F\d+$/.test(event.key)) event.preventDefault();
 		runtime.keyboard.keyDown(event.keyCode, event.repeat);
@@ -118,13 +133,91 @@
 		void toggleFullscreen();
 	}
 
-	function handlePointerMove(event: PointerEvent): void {
+	function updateMousePosition(event: PointerEvent): void {
 		if (!canvas) return;
 		const rect = canvas.getBoundingClientRect();
 		runtime.setMouse({
 			x: (event.clientX - rect.left) / rect.width,
 			y: 1 - (event.clientY - rect.top) / rect.height,
 		});
+	}
+
+	/**
+	 * Raw movement where the system has it: no acceleration, and fewer of the jumps Chrome makes on Windows, `MouseMovement.move`
+	 * drops those that still come. A refusal is ignored: Chrome won't capture again for a second after Escape, the next press will.
+	 */
+	function captureMouse(element: HTMLCanvasElement): void {
+		/** iPhones have no pointer lock, and Firefox and Safari return no promise. */
+		element.requestPointerLock?.({ unadjustedMovement: true })
+			?.catch((error: DOMException) => (error.name === 'NotSupportedError' ? element.requestPointerLock() : undefined))
+			.catch(() => {});
+	}
+
+	function handlePointerDown(event: PointerEvent & { currentTarget: HTMLCanvasElement }): void {
+		/** A captured mouse belongs to `uMouseMove`, `uMouse` and `uMouseDrag` stay where they were. */
+		if (isCaptured) return;
+		updateMousePosition(event);
+		runtime.setMouseDown(true);
+		if (!usesMouseMove) return;
+		/** This press only captures: the button reaches `uMouseMove` from the next one, so capturing never fires a shot. */
+		if (event.pointerType === 'mouse') captureMouse(event.currentTarget);
+		else if (event.isPrimary) touch = { dragged: false, id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY };
+	}
+
+	function handlePointerMove(event: PointerEvent): void {
+		if (isCaptured) {
+			/**
+			 * One event sums the movement of a whole frame, on a slow shader a plain flick looks like a jump. The browser keeps the
+			 * reports of the mouse behind it, except over plain HTTP and for events made by scripts.
+			 */
+			const reports = event.getCoalescedEvents?.() ?? [];
+			for (const { movementX, movementY } of reports.length > 0 ? reports : [event]) runtime.movement.move(movementX, movementY);
+			return;
+		}
+		updateMousePosition(event);
+		if (touch?.id !== event.pointerId) return;
+		runtime.movement.add(event.clientX - touch.x, event.clientY - touch.y);
+		touch.x = event.clientX;
+		touch.y = event.clientY;
+		touch.dragged ||= Math.hypot(touch.x - touch.startX, touch.y - touch.startY) > TAP_SLOP;
+	}
+
+	function handlePointerUp(event: PointerEvent): void {
+		runtime.setMouseDown(false);
+		if (touch?.id !== event.pointerId) return;
+		if (event.type === 'pointerup' && !touch.dragged) {
+			runtime.movement.press(0);
+			runtime.movement.release(0);
+		}
+		touch = null;
+	}
+
+	/** Mouse events report every button, pointer events only the first one down and the last one up. */
+	function handleCapturedButton(event: MouseEvent): void {
+		if (!isCaptured) return;
+		if (event.type === 'mousedown') runtime.movement.press(event.button);
+		else runtime.movement.release(event.button);
+	}
+
+	/** The shader only takes the wheel once the canvas is clicked, until then it scrolls the page. Ctrl + wheel stays the zoom while the mouse is free. */
+	function handleWheel(event: WheelEvent): void {
+		if (!usesWheel || (!isCaptured && (event.ctrlKey || document.activeElement !== canvas))) return;
+		event.preventDefault();
+		/** `wheelDelta` isn't in the DOM types: 120 per notch, whatever the display scaling and the scroll speed make of `deltaY`. */
+		const { wheelDeltaX, wheelDeltaY } = event as WheelEvent & { wheelDeltaX: number; wheelDeltaY: number };
+		/** Some systems turn Shift + wheel sideways, a shader often reads Shift while the wheel turns. */
+		runtime.movement.scroll((wheelDeltaY || (event.shiftKey ? wheelDeltaX : 0)) / 120);
+	}
+
+	function handlePointerLock(element: Element | null): void {
+		isCaptured = element !== null && element === canvas;
+		if (!isCaptured) runtime.movement.releaseAll();
+	}
+
+	/** Keys and buttons stay held otherwise, and Tab would move the focus away with the mouse still captured. */
+	function handleCanvasBlur(): void {
+		runtime.keyboard.releaseAll();
+		document.exitPointerLock?.();
 	}
 
 	async function toggleFullscreen(): Promise<void> {
@@ -165,7 +258,11 @@
 	}
 </script>
 
-<svelte:document onfullscreenchange={() => (isFullscreen = !!document.fullscreenElement)} onkeydown={handleDocumentKeydown} />
+<svelte:document
+	bind:pointerLockElement={null, handlePointerLock}
+	onfullscreenchange={() => (isFullscreen = !!document.fullscreenElement)}
+	onkeydown={handleDocumentKeydown}
+/>
 
 <div bind:this={wrapper} role="application" class="group relative flex h-full w-full min-w-0 flex-col bg-black outline-none">
 	{#if !isFullscreen}
@@ -186,27 +283,29 @@
 		{#key contextKey}
 			<canvas
 				{@attach attachRuntime}
-				class={['peer block h-full w-full touch-none', usesKeyboard && 'focus:outline-2 focus:-outline-offset-2 focus:outline-accent']}
+				class={['peer block h-full w-full touch-none', clickGives && 'focus:outline-2 focus:-outline-offset-2 focus:outline-accent']}
 				height={600}
 				width={800}
-				tabindex={usesKeyboard ? 0 : undefined}
-				aria-label={usesKeyboard ? 'Shader preview, reads the keyboard while focused' : undefined}
-				onblur={() => runtime.keyboard.releaseAll()}
+				tabindex={clickGives ? 0 : undefined}
+				aria-label={clickGives ? `Shader preview, click to use the ${clickGives}` : undefined}
+				onblur={handleCanvasBlur}
+				oncontextmenu={(event) => usesMouseMove && event.preventDefault()}
 				onkeydown={handleCanvasKeydown}
 				onkeyup={(event) => runtime.keyboard.keyUp(event.keyCode)}
-				onpointerdown={(event) => {
-					handlePointerMove(event);
-					runtime.setMouseDown(true);
-				}}
+				onmousedown={handleCapturedButton}
+				onmouseup={handleCapturedButton}
+				onpointerdown={handlePointerDown}
 				onpointermove={handlePointerMove}
-				onpointerup={() => runtime.setMouseDown(false)}
-				onpointercancel={() => runtime.setMouseDown(false)}
+				onpointerup={handlePointerUp}
+				onpointercancel={handlePointerUp}
 				onpointerleave={() => runtime.setMouseDown(false)}
+				onwheel={handleWheel}
 			></canvas>
 		{/key}
 
-		{#if usesKeyboard}
-			<p class="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-black/55 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm peer-focus:hidden pointer-coarse:hidden">Click to use the keyboard</p>
+		<!-- The browser says itself how to get a captured mouse back. After Escape the canvas keeps the focus, the mouse still needs a click. -->
+		{#if clickGives && !isCaptured}
+			<p class={['pointer-events-none absolute bottom-3 left-3 rounded-lg bg-black/55 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm pointer-coarse:hidden', !usesMouseMove && 'peer-focus:hidden']}>Click to use the {clickGives}</p>
 		{/if}
 
 		{#if probe}

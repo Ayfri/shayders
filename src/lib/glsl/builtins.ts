@@ -519,6 +519,8 @@ export const UNIFORM_DOCS: Record<string, { signature: string; description: stri
 	uResolution: { signature: 'uniform vec2 uResolution', description: 'Canvas size in pixels (width, height).' },
 	uMouse: { signature: 'uniform vec3 uMouse', description: 'Mouse position in pixels from the bottom-left corner, like `gl_FragCoord`. `z` is 1.0 while a button is held.' },
 	uMouseDrag: { signature: 'uniform vec4 uMouseDrag', description: 'Shadertoy\'s `iMouse`, in pixels from the bottom-left corner. `xy` follows the pointer while a button is held and stays after. `abs(zw)` is where the last press happened, `z` is positive while held, `w` only on the first frame. All 0 before the first press.' },
+	uMouseMove: { signature: 'uniform vec4 uMouseMove', description: 'Total mouse movement in CSS pixels since the shader started, y up. `z` and `w` are 1.0 while the left and right buttons are held. Naming it makes a click on the picture capture the mouse until Escape, without the browser menu. Keep the previous value in a buffer to get the movement of a frame. A finger dragged on a touch screen moves it too, a tap sets `z`.' },
+	uMouseWheel: { signature: 'uniform float uMouseWheel', description: 'Total wheel movement since the shader started, in notches, positive away from you. Naming it lets the canvas take the wheel once clicked, without scrolling the page.' },
 	uDate: { signature: 'uniform vec4 uDate', description: 'Today\'s date: year, month (1-12), day (1-31), seconds since midnight with milliseconds.' },
 	uFrameRate: { signature: 'uniform float uFrameRate', description: 'Frames per second, averaged over the last frames.' },
 	uDeltaTime: { signature: 'uniform float uDeltaTime', description: 'Seconds since the previous frame.' },

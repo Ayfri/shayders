@@ -1,6 +1,6 @@
 import { BUFFER_UNIFORM_NAMES, THUMB_MAX_SIZE } from '#features/shaders/model/shader-domain.js';
 import type { ChannelEntry, ShaderBuffer } from '#features/shaders/model/shader-content.js';
-import { KeyboardState, MouseDrag } from '#features/shaders/model/shader-inputs.js';
+import { KeyboardState, MouseDrag, MouseMovement } from '#features/shaders/model/shader-inputs.js';
 import { ChannelTextureManager } from './channel-textures.js';
 import {
 	attachPingPong,
@@ -80,6 +80,8 @@ interface Pass extends InternalBufState {
 export class ShaderCanvasRuntime {
 	/** The canvas feeds it, keyboard channels read it. */
 	public readonly keyboard = new KeyboardState();
+	/** The canvas feeds it too, only for shaders naming `uMouseMove` or `uMouseWheel`. */
+	public readonly movement = new MouseMovement();
 	private animationId = 0;
 	private readonly passes = new Map<string, Pass>();
 	private readonly channelTextures: ChannelTextureManager;
@@ -209,6 +211,7 @@ export class ShaderCanvasRuntime {
 			this.fboWidth = 0;
 		}
 		if (resetTime) {
+			this.movement.reset();
 			this.startTime = Date.now();
 			this.frameCount = 0;
 			this.fps = 0;
@@ -539,6 +542,7 @@ void main() {
 		const mouseX = this.mouseX * width;
 		const mouseY = this.mouseY * height;
 		const mouseDrag = this.drag.uniform(width, height);
+		const mouseMove = this.movement.uniform(-1);
 		const now = new Date();
 		const userOrder = listUserBufferIds(this.options.getBuffers());
 		if (currentTime - this.lastUniformReadoutTime >= UNIFORM_READOUT_INTERVAL_MS) {
@@ -551,13 +555,15 @@ void main() {
 				uFrameRate: `${this.fps.toFixed(1)} fps`,
 				uMouse: `${mouseX.toFixed(0)}, ${mouseY.toFixed(0)}, ${this.isMouseDown ? 1 : 0}`,
 				uMouseDrag: mouseDrag.map((part) => part.toFixed(0)).join(', '),
+				uMouseMove: mouseMove.map((part) => part.toFixed(0)).join(', '),
+				uMouseWheel: this.movement.wheel.toFixed(2),
 				uResolution: `${width} × ${height}`,
 				uTime: `${elapsed.toFixed(2)}s`,
 			});
 		}
 
 		const newChannelFrame = this.channelTextures.uploadLiveFrames();
-		if (this.dirty || newChannelFrame || this.frameCaptures.length > 0 || this.isAnimated(userOrder)) {
+		if (this.dirty || this.movement.changed || newChannelFrame || this.frameCaptures.length > 0 || this.isAnimated(userOrder)) {
 			this.dirty = false;
 			renderPasses(this.gl, this.passes, userOrder, this.channelTextures, this.quadBuffer, {
 				deltaTime,
@@ -567,12 +573,15 @@ void main() {
 				height,
 				isMouseDown: this.isMouseDown,
 				mouseDrag,
+				mouseMove,
+				mouseWheel: this.movement.wheel,
 				mouseX,
 				mouseY,
 				now,
 				width,
 			});
 			this.keyboard.endFrame();
+			this.movement.endFrame();
 			if (this.drag.endFrame()) this.dirty = true;
 		}
 		for (const capture of this.frameCaptures.splice(0)) capture();

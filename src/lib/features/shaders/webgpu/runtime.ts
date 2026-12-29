@@ -1,7 +1,7 @@
 import type { ShaderCanvasRuntime } from '#features/shaders/canvas/runtime.js';
 import type { ShaderBuffer } from '#features/shaders/model/shader-content.js';
 import { BUFFER_UNIFORM_NAMES, CHANNEL_UNIFORM_NAMES } from '#features/shaders/model/shader-domain.js';
-import { dateUniform, KeyboardState, MouseDrag } from '#features/shaders/model/shader-inputs.js';
+import { dateUniform, KeyboardState, MouseDrag, MouseMovement } from '#features/shaders/model/shader-inputs.js';
 import { BUFFER_SAMPLER_NAME, channelSamplerName, UNIFORM_INPUTS } from '#lib/wgsl/inputs.js';
 import { Blitter, FULLSCREEN_VERTEX } from './blitter.js';
 import { ChannelSources, createChannelSampler } from './channel-sources.js';
@@ -66,6 +66,7 @@ interface Gpu {
  */
 export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof ShaderCanvasRuntime> {
 	public readonly keyboard = new KeyboardState();
+	public readonly movement = new MouseMovement();
 	private animationId = 0;
 	/** One per ping-pong side, dropped whenever a texture is replaced. */
 	private bindGroups: (GPUBindGroup | undefined)[] = [];
@@ -340,6 +341,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			this.frameCount = 0;
 			this.fps = 0;
 			this.lastFrameTime = 0;
+			this.movement.reset();
 			this.resizeTargets(gpu, false);
 		}
 		const elapsed = (now - this.startTime) / 1000;
@@ -356,6 +358,8 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			uFrameRate: [this.fps],
 			uMouse: [this.mouseX * width, this.mouseY * height, this.isMouseDown ? 1 : 0],
 			uMouseDrag: this.drag.uniform(width, height),
+			uMouseMove: this.movement.uniform(1),
+			uMouseWheel: [this.movement.wheel],
 			uResolution: [width, height],
 			uTime: [elapsed],
 		};
@@ -369,6 +373,8 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 				uFrameRate: `${this.fps.toFixed(1)} fps`,
 				uMouse: values.uMouse.map((part) => part.toFixed(0)).join(', '),
 				uMouseDrag: values.uMouseDrag.map((part) => part.toFixed(0)).join(', '),
+				uMouseMove: values.uMouseMove.map((part) => part.toFixed(0)).join(', '),
+				uMouseWheel: values.uMouseWheel[0].toFixed(2),
 				uResolution: `${width} × ${height}`,
 				uTime: `${elapsed.toFixed(2)}s`,
 			});
@@ -377,7 +383,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 		const order = listUserBuffers(this.options.getBuffers()).map(({ id }) => id);
 		const newChannelFrame = gpu.channels.uploadLiveFrames();
 		const isAnimated = order.length > 0 || this.options.isRecording() || this.passes.get('image')?.animated;
-		if (this.dirty || newChannelFrame || this.frameCaptures.length > 0 || isAnimated) {
+		if (this.dirty || this.movement.changed || newChannelFrame || this.frameCaptures.length > 0 || isAnimated) {
 			this.dirty = false;
 			const bytes = new ArrayBuffer(UNIFORM_NAMES.length * UNIFORM_STRIDE);
 			UNIFORM_NAMES.forEach((name, index) => {
@@ -387,6 +393,7 @@ export class WebGpuCanvasRuntime implements Pick<ShaderCanvasRuntime, keyof Shad
 			gpu.device.queue.writeBuffer(gpu.uniforms, 0, bytes);
 			this.draw(gpu, order);
 			this.keyboard.endFrame();
+			this.movement.endFrame();
 			if (this.drag.endFrame()) this.dirty = true;
 		}
 		for (const capture of this.frameCaptures.splice(0)) capture();

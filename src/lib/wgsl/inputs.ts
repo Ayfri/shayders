@@ -14,6 +14,8 @@ export const UNIFORM_INPUTS = {
 	uFrameRate: { description: 'Average frames per second.', type: 'f32' },
 	uMouse: { description: 'Pointer position in pixels from the top-left corner like `@builtin(position)`, `z` is 1 while pressed.', type: 'vec3f' },
 	uMouseDrag: { description: 'Shadertoy\'s `iMouse`, in pixels from the top-left corner. `xy` follows the pointer while a button is held and stays after. `abs(zw)` is where the last press happened, `z` is positive while held, `w` only on the first frame. All 0 before the first press.', type: 'vec4f' },
+	uMouseMove: { description: 'Total mouse movement in CSS pixels since the shader started, y down. `z` and `w` are 1 while the left and right buttons are held. Naming it makes a click on the picture capture the mouse until Escape, without the browser menu. Keep the previous value in a buffer to get the movement of a frame. A finger dragged on a touch screen moves it too, a tap sets `z`.', type: 'vec4f' },
+	uMouseWheel: { description: 'Total wheel movement since the shader started, in notches, positive away from you. Naming it lets the canvas take the wheel once clicked, without scrolling the page.', type: 'f32' },
 	uResolution: { description: 'Size of the canvas in pixels.', type: 'vec2f' },
 	uTime: { description: 'Seconds since the shader started.', type: 'f32' },
 } as const satisfies Record<string, WgslInput>;

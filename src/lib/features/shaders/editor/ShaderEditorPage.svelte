@@ -418,6 +418,8 @@
 	}
 
 	function handleWindowKeydown(event: KeyboardEvent) {
+		/** A shader holding the mouse already took the key. */
+		if (event.defaultPrevented) return;
 		if ((event.ctrlKey || event.metaKey) && event.key === 's' && !viewOnly) {
 			event.preventDefault();
 			void saveProject();

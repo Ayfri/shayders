@@ -30,6 +30,8 @@ Access these uniforms in your shaders:
 - `uFrameRate` (float) - Current FPS
 - `uMouse` (vec3) - Mouse position (x, y) and button state
 - `uMouseDrag` (vec4) - Shadertoy's `iMouse`: position while dragging and where the last press happened
+- `uMouseMove` (vec4) - Mouse look: total movement since the start, left and right buttons. A shader naming it captures the mouse on click, until Escape, and keeps the browser menu closed
+- `uMouseWheel` (float) - Total wheel movement since the start, in notches. A shader naming it takes the wheel once the canvas is clicked, Ctrl + wheel still zooms
 - `uResolution` (vec2) - Canvas resolution
 - `uTime` (float) - Current time in seconds
 - `uBufferA` to `uBufferH` (sampler2D) - Previous frame of each offscreen buffer, a buffer can read its own

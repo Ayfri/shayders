@@ -14,6 +14,8 @@ export interface ProgramLocs {
 	uFrameRate: WebGLUniformLocation | null;
 	uMouse: WebGLUniformLocation | null;
 	uMouseDrag: WebGLUniformLocation | null;
+	uMouseMove: WebGLUniformLocation | null;
+	uMouseWheel: WebGLUniformLocation | null;
 	uResolution: WebGLUniformLocation | null;
 	uTime: WebGLUniformLocation | null;
 }
@@ -34,6 +36,8 @@ interface StandardUniformValues {
 	height: number;
 	isMouseDown: boolean;
 	mouseDrag: [number, number, number, number];
+	mouseMove: [number, number, number, number];
+	mouseWheel: number;
 	mouseX: number;
 	mouseY: number;
 	now?: Date;
@@ -91,6 +95,8 @@ export function buildLocs(gl: WebGLRenderingContext, program: WebGLProgram): Pro
 		uFrameRate: gl.getUniformLocation(program, 'uFrameRate'),
 		uMouse: gl.getUniformLocation(program, 'uMouse'),
 		uMouseDrag: gl.getUniformLocation(program, 'uMouseDrag'),
+		uMouseMove: gl.getUniformLocation(program, 'uMouseMove'),
+		uMouseWheel: gl.getUniformLocation(program, 'uMouseWheel'),
 		uResolution: gl.getUniformLocation(program, 'uResolution'),
 		uTime: gl.getUniformLocation(program, 'uTime'),
 	};
@@ -199,6 +205,8 @@ export function applyStandardUniforms(
 	if (locs.uResolution) gl.uniform2f(locs.uResolution, values.width, values.height);
 	if (locs.uMouse) gl.uniform3f(locs.uMouse, values.mouseX, values.mouseY, values.isMouseDown ? 1 : 0);
 	if (locs.uMouseDrag) gl.uniform4f(locs.uMouseDrag, ...values.mouseDrag);
+	if (locs.uMouseMove) gl.uniform4f(locs.uMouseMove, ...values.mouseMove);
+	if (locs.uMouseWheel) gl.uniform1f(locs.uMouseWheel, values.mouseWheel);
 	if (locs.uFrameCount) gl.uniform1i(locs.uFrameCount, values.frameCount);
 	if (locs.uAspect) gl.uniform1f(locs.uAspect, values.width / values.height);
 	if (locs.uFrameRate && values.fps !== undefined) gl.uniform1f(locs.uFrameRate, values.fps);
